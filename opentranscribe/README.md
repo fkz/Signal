@@ -1,7 +1,6 @@
 # OpenTranscribe v1 (draft)
 
-Standalone Android library for client and provider apps. No runtime dependencies,
-engine, UI, network permission or automatic provider selection.
+Standalone Android library for client and provider apps. No engine, UI, network permission or automatic provider selection.
 
 ## Build and consume
 
@@ -9,7 +8,10 @@ With Gradle 8.11.1, JDK 17 or 21, Android SDK 35 and Build Tools 34.0.0, run
 `gradle assembleRelease testReleaseUnitTest` here. Copy
 `build/outputs/aar/opentranscribe-release.aar` into each app's libs directory
 and add `implementation(files("libs/opentranscribe-release.aar"))` to its
-Kotlin Gradle dependencies. The AAR contains the generated Binder classes and
+Kotlin Gradle dependencies. Local AARs have no dependency metadata.
+Use Kotlin 2.1.21 and add
+`implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")`.
+ The AAR contains the generated Binder classes and
 the package visibility query. Consumers need no AIDL compiler. Minimum API 26.
 
 ## Provider
@@ -47,28 +49,44 @@ val bound = context.bindService(
 )
 ```
 
-Handle bind failure and SecurityException. In onServiceConnected pass the
-IBinder to a worker thread for synchronous queries. For example, given the
-selected profileId, a fresh read-only audio descriptor and a callback stub,
+Handle bind failure and SecurityException. In onServiceConnected obtain
+`val service = ITranscriptionService.Stub.asInterface(binder)`. Query the
+version and providerInfo on a worker thread for the profile picker. In a
+lifecycle-bound coroutine use either of the following alternatives.
 
 ```kotlin
-audio.use { fd ->
-    val service = ITranscriptionService.Stub.asInterface(binder)
-    require(service.protocolVersion == OpenTranscribe.VERSION)
-    val profile = service.providerInfo.profiles.single { it.id == profileId }
-    val request = TranscriptionRequest().apply {
-        requestId = java.util.UUID.randomUUID().toString()
-        this.profileId = profileId
-        mimeType = "audio/ogg"
-        timestampMode = OpenTranscribe.SEGMENT
-    }
-    require(OpenTranscribe.validate(request, profile) == OpenTranscribe.OK)
-    service.transcribe(request, fd, callback)
-}
+val options = TranscriptionOptions(
+    profile = profileId,
+    mimeType = "audio/ogg",
+    timestamps = Timestamps.SEGMENT
+)
+val text = service.transcribeText(options) { openAudio() }
 ```
 
-This example assumes separate processes. Binder duplicates the descriptor.
-For an in-process stub explicitly duplicate it before handing off ownership.
+For live updates, enable partial results only if advertised.
+
+```kotlin
+service.transcribe(options.copy(partialResults = true)) { openAudio() }
+    .collect { event ->
+        when (event) {
+            is TranscriptionEvent.Progress -> showProgress(event.percent)
+            is TranscriptionEvent.PartialResult -> preview(event.text)
+            is TranscriptionEvent.Segment -> appendSegment(event.value)
+            is TranscriptionEvent.Error -> showError(event.code)
+            TranscriptionEvent.Complete -> finishTranscript()
+        }
+    }
+```
+
+Each collection starts a new job. Supply a fresh read-only ParcelFileDescriptor
+from openAudio. The adapter checks version and profile before opening audio,
+runs Binder calls on Dispatchers.IO and closes the local descriptor after
+dispatch. Use a remote service. For local calls use raw AIDL with an explicitly
+duplicated descriptor. Cancel the collecting coroutine to cancel an active job.
+The text helper throws TranscriptionException for provider errors. Both APIs
+propagate setup and transport exceptions. A slow collector can exhaust the
+event buffer, which fails the flow instead of silently losing segments.
+
 Stream encoded audio via a pipe on a separate worker, closing the writer at
 EOF. Never assume seekability. Keep the binding until terminal callback or
 failure, handle RemoteException, disconnect and timeout, then unbind and
