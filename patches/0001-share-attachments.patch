@@ -1,0 +1,135 @@
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt
+index e81a11e..1c7aef1 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt
+@@ -14,6 +14,7 @@ enum class ReactionAction {
+   EDIT,
+   FORWARD,
+   RESEND,
++  SHARE,
+   DOWNLOAD,
+   COPY,
+   MULTISELECT,
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionMenu.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionMenu.kt
+index b8468fd..66db8bf 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionMenu.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionMenu.kt
+@@ -9,6 +9,9 @@ import android.content.Context
+ import org.thoughtcrime.securesms.R
+ import org.thoughtcrime.securesms.components.menu.ActionItem
+ import org.thoughtcrime.securesms.database.model.MessageRecord
++import org.thoughtcrime.securesms.database.model.MmsMessageRecord
++import org.thoughtcrime.securesms.mms.PartAuthority
++import org.thoughtcrime.securesms.mms.Slide
+ import org.thoughtcrime.securesms.recipients.Recipient
+ import org.signal.core.ui.R as CoreUiR
+ 
+@@ -71,6 +74,10 @@ object ReactionMenu {
+     }
+ 
+     if (menuState.shouldShowSaveAttachmentAction()) {
++      if (shareableSlide(conversationMessage.messageRecord) != null) {
++        add(CoreUiR.drawable.symbol_share_android_24, R.string.MediaPreviewFragment_share, ReactionAction.SHARE)
++      }
++
+       add(CoreUiR.drawable.symbol_save_android_24, R.string.conversation_selection__menu_save, ReactionAction.DOWNLOAD)
+     }
+ 
+@@ -117,6 +124,16 @@ object ReactionMenu {
+     return Menu(items = items, canReact = menuState.shouldShowReactions())
+   }
+ 
++  /** Share only the displayed attachment. Albums require picking an item in the media viewer. */
++  fun shareableSlide(record: MessageRecord): Slide? {
++    if (record !is MmsMessageRecord || record.isViewOnce) return null
++
++    val media = record.slideDeck.slides.filter { it.hasImage() || it.hasVideo() || it.hasAudio() || it.hasDocument() }
++    val slide = media.firstOrNull { it.asAttachment().voiceNote } ?: media.singleOrNull() ?: return null
++    val uri = slide.uri ?: return null
++    return slide.takeIf { PartAuthority.isAttachmentUri(uri) }
++  }
++
+   /** The reaction this message already carries from us, if any. */
+   fun appliedEmoji(messageRecord: MessageRecord): String? {
+     val self = Recipient.self().id.serialize()
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt
+index df7a2ea..ee7996c 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt
+@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
+ import androidx.constraintlayout.widget.ConstraintSet
+ import androidx.core.animation.doOnEnd
+ import androidx.core.app.ActivityOptionsCompat
++import androidx.core.app.ShareCompat
+ import androidx.core.content.ContextCompat
+ import androidx.core.content.pm.ShortcutManagerCompat
+ import androidx.core.net.toUri
+@@ -242,6 +243,7 @@ import org.thoughtcrime.securesms.conversation.MessageSendType
+ import org.thoughtcrime.securesms.conversation.MessageStyler.getStyling
+ import org.thoughtcrime.securesms.conversation.PinnedMessagesBottomSheet
+ import org.thoughtcrime.securesms.conversation.ReactionAction
++import org.thoughtcrime.securesms.conversation.ReactionMenu
+ import org.thoughtcrime.securesms.conversation.ReenableScheduledMessagesDialogFragment
+ import org.thoughtcrime.securesms.conversation.ScheduleMessageContextMenu
+ import org.thoughtcrime.securesms.conversation.ScheduleMessageDialogCallback
+@@ -338,6 +340,7 @@ import org.thoughtcrime.securesms.mms.AudioSlide
+ import org.thoughtcrime.securesms.mms.DocumentSlide
+ import org.thoughtcrime.securesms.mms.GifSlide
+ import org.thoughtcrime.securesms.mms.ImageSlide
++import org.thoughtcrime.securesms.mms.PartAuthority
+ import org.thoughtcrime.securesms.mms.PushMediaConstraints
+ import org.thoughtcrime.securesms.mms.QuoteModel
+ import org.thoughtcrime.securesms.mms.Slide
+@@ -3299,6 +3302,16 @@ class ConversationFragment :
+     }
+ 
+     if (menuState.shouldShowSaveAttachmentAction()) {
++      val record = getSelectedConversationMessage().messageRecord
++      if (ReactionMenu.shareableSlide(record) != null) {
++        items.add(
++          ActionItem(CoreUiR.drawable.symbol_share_android_24, resources.getString(R.string.MediaPreviewFragment_share)) {
++            handleShareAttachment(record)
++            finishActionMode()
++          }
++        )
++      }
++
+       items.add(
+         ActionItem(CoreUiR.drawable.symbol_save_android_24, resources.getString(R.string.conversation_selection__menu_save)) {
+           handleSaveAttachment(getSelectedConversationMessage().messageRecord as MmsMessageRecord)
+@@ -3674,6 +3687,27 @@ class ConversationFragment :
+     }
+   }
+ 
++  private fun handleShareAttachment(record: MessageRecord) {
++    val slide = ReactionMenu.shareableSlide(record) ?: return
++    val uri = slide.uri ?: return
++    val chooser = ShareCompat.IntentBuilder(requireActivity())
++      .setStream(PartAuthority.getAttachmentPublicUri(uri))
++      .setType(Intent.normalizeMimeType(slide.contentType))
++      .createChooserIntent()
++      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
++
++    if (Build.VERSION.SDK_INT < 34) {
++      chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(requireContext(), ShareActivity::class.java)))
++    }
++
++    try {
++      startActivity(chooser)
++    } catch (e: ActivityNotFoundException) {
++      Log.w(TAG, "No activity found to share media", e)
++      Toast.makeText(requireContext(), R.string.MediaPreviewActivity_cant_find_an_app_able_to_share_this_media, Toast.LENGTH_LONG).show()
++    }
++  }
++
+   private fun handleSaveAttachment(record: MmsMessageRecord) {
+     if (record.isViewOnce) {
+       error("Cannot save a view-once message")
+@@ -5278,6 +5312,7 @@ class ConversationFragment :
+         ReactionAction.EDIT -> handleEditMessage(conversationMessage)
+         ReactionAction.FORWARD -> handleForwardMessageParts(conversationMessage.multiselectCollection.toSet())
+         ReactionAction.RESEND -> handleResend(conversationMessage)
++        ReactionAction.SHARE -> handleShareAttachment(conversationMessage.messageRecord)
+         ReactionAction.DOWNLOAD -> handleSaveAttachment(conversationMessage.messageRecord as MmsMessageRecord)
+         ReactionAction.COPY -> handleCopyMessage(conversationMessage.multiselectCollection.toSet())
+         ReactionAction.MULTISELECT -> handleEnterMultiselect(conversationMessage)

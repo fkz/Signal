@@ -1,0 +1,76 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 58b2549..aac94f7 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -468,6 +468,7 @@ android {
+     }
+ 
+     create("github") {
++      applicationId = "io.github.fkz.signal"
+       dimension = "distribution"
+       buildConfigField("boolean", "MANAGES_APP_UPDATES", "false")
+       buildConfigField("String", "APK_UPDATE_MANIFEST_URL", "null")
+@@ -562,6 +563,15 @@ androidComponents {
+     }
+   }
+   onVariants(selector().all()) { variant: com.android.build.api.variant.ApplicationVariant ->
++    if (variant.name == "githubProdRelease") {
++      val revision = providers.gradleProperty("forkRevision").get().toInt()
++      require(revision in 1..99)
++      variant.outputs.forEach { output ->
++        output.versionCode.set(canonicalVersionCode * 100 + revision)
++        output.versionName.set("$canonicalVersionName-fkz.$revision")
++      }
++    }
++
+     // Rename APK to include version name
+     val renameTask = tasks.register<RenameApkTask>("renameApk${variant.name.replaceFirstChar { it.uppercase() }}")
+     val renameRequest = variant.artifacts.use(renameTask)
+diff --git a/app/src/github/res/values/fkz.xml b/app/src/github/res/values/fkz.xml
+new file mode 100644
+index 0000000..04cf8c1
+--- /dev/null
++++ b/app/src/github/res/values/fkz.xml
+@@ -0,0 +1,3 @@
++<resources>
++  <string name="app_name" translatable="false">Signal Teilen</string>
++</resources>
+diff --git a/app/src/github/res/xml/authenticator.xml b/app/src/github/res/xml/authenticator.xml
+new file mode 100644
+index 0000000..50a123a
+--- /dev/null
++++ b/app/src/github/res/xml/authenticator.xml
+@@ -0,0 +1,5 @@
++<account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
++                       android:accountType="io.github.fkz.signal"
++                       android:icon="@mipmap/ic_launcher"
++                       android:smallIcon="@mipmap/ic_launcher"
++                       android:label="@string/app_name"/>
+diff --git a/app/src/github/res/xml/syncadapter.xml b/app/src/github/res/xml/syncadapter.xml
+new file mode 100644
+index 0000000..02b7470
+--- /dev/null
++++ b/app/src/github/res/xml/syncadapter.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<sync-adapter xmlns:android="http://schemas.android.com/apk/res/android"
++              android:contentAuthority="com.android.contacts"
++              android:accountType="io.github.fkz.signal"
++              android:userVisible="true"
++              android:supportsUploading="true"
++              android:allowParallelSyncs="false"
++              android:isAlwaysSyncable="true"/>
+\ No newline at end of file
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 75c2e54..f21cb66 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -20,7 +20,7 @@
+     <!-- Permissions                             -->
+     <!-- ======================================= -->
+     <permission android:name="${applicationId}.ACCESS_SECRETS" android:label="Access to TextSecure Secrets" android:protectionLevel="signature" />
+-    <uses-permission android:name="org.thoughtcrime.securesms.ACCESS_SECRETS" />
++    <uses-permission android:name="${applicationId}.ACCESS_SECRETS" />
+     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

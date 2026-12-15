@@ -1,0 +1,99 @@
+name: Signal Teilen ARM64
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign this build with the configured release key
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      digest: ${{ steps.digest.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: scripts/prepare.sh
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.0.13004108'
+      - run: scripts/build.sh
+      - id: digest
+        run: echo "sha=$(sha256sum out/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-arm64
+          path: out/unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      # No source checkout and no execution of code from the build job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-arm64
+          path: incoming
+      - name: Check APK and install signing tools
+        env:
+          SHA: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]
+          echo "$SHA  incoming/unsigned.apk" | sha256sum --check
+          sdkmanager 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt2" dump badging incoming/unsigned.apk > badging.txt
+          grep -F "package: name='io.github.fkz.signal'" badging.txt
+          "$tools/zipalign" -c -P 16 4 incoming/unsigned.apk
+      - name: Sign and verify
+        env:
+          KEYSTORE_B64: ${{ secrets.FKZ_KEYSTORE_B64 }}
+          STORE_PASS: ${{ secrets.FKZ_STORE_PASSWORD }}
+          EXPECTED: ${{ vars.FKZ_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_B64:?Missing FKZ_KEYSTORE_B64}" "${STORE_PASS:?Missing FKZ_STORE_PASSWORD}"
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          ks=$(mktemp "$RUNNER_TEMP/keystore.XXXXXXXX")
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
+          unset KEYSTORE_B64
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$ks" --ks-key-alias fkz --ks-pass env:STORE_PASS \
+            --key-pass env:STORE_PASS --out Signal-Teilen-arm64.apk incoming/unsigned.apk
+          unset STORE_PASS
+          "$signer" verify --verbose --print-certs Signal-Teilen-arm64.apk > certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED" certificate.txt
+          sha256sum Signal-Teilen-arm64.apk > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Signal-Teilen-arm64
+          path: |
+            Signal-Teilen-arm64.apk
+            SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
