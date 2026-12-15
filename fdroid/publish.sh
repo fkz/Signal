@@ -25,6 +25,7 @@ cp "$RUNNER_TEMP/new.apk" "repo/io.github.fkz.signal_$latest.apk"
 printf '%s\n' "$latest" > ../versions.txt
 status=$(curl -sSL --retry 3 -o "$RUNNER_TEMP/previous" -w '%{http_code}' "$base/versions.txt")
 if [[ "$status" == 200 ]]; then
+  curl -fsSL --retry 3 "$url/index-v2.json" -o "$RUNNER_TEMP/previous.json"
   while read -r old; do
     [[ "$old" =~ ^[1-9][0-9]{0,9}$ ]]
     (( old <= latest )) || { echo "Refusing downgrade"; exit 1; }
@@ -68,7 +69,13 @@ sdk_path: $ANDROID_HOME
 apksigner: $tools/apksigner
 CONFIG
 unset FDROID_PASSWORD
-fdroid update
+if [[ -f "$RUNNER_TEMP/previous.json" ]]; then
+  python3 "$src/dates.py" "$RUNNER_TEMP/previous.json"
+  fdroid update --use-date-from-apk
+  python3 "$src/dates.py" "$RUNNER_TEMP/previous.json" repo/index-v2.json
+else
+  fdroid update
+fi
 jarsigner -verify repo/entry.jar
 jarsigner -verify repo/index-v1.jar
 jq -e --arg v "$latest" '.packages["io.github.fkz.signal"].versions | any(.manifest.versionCode == ($v|tonumber))' repo/index-v2.json
