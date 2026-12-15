@@ -47,7 +47,7 @@ Wer Workflows im Repository verändern darf, könnte sie zum Auslesen von Secret
 Wenn du GitHub für die Signatur nutzen willst, zuerst mit `gh auth login` anmelden. Im lokalen Terminal den richtigen Eigentümer prüfen und dann die folgenden Befehle in derselben Bash-Sitzung wie oben ausführen. Der letzte Befehl fragt das Keystore-Passwort verdeckt ab.
 
 ```bash
-REPO=fkz/signal-android-patches
+REPO=fkz/Signal
 gh repo view "$REPO" --json nameWithOwner,visibility
 set -o pipefail
 CERT=$(keytool -exportcert -alias fkz -keystore "$KS" | sha256sum | cut -d' ' -f1) &&
