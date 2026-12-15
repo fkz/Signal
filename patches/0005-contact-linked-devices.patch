@@ -1,0 +1,100 @@
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt
+index f54eacd..e22554c 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt
+@@ -102,6 +102,22 @@ class ConversationSettingsRepository(
+     return RecipientUtil.isBlockable(recipient)
+   }
+ 
++  /** Count locally known secondary sessions, excluding the primary device. */
++  suspend fun linkedDeviceCount(recipient: Recipient): Int? {
++    if (recipient == Recipient.UNKNOWN || !recipient.isRegistered || recipient.isGroup || recipient.isSelf || recipient.isReleaseNotes) {
++      return null
++    }
++
++    return withContext(SignalDispatchers.IO) {
++      try {
++        val address = RecipientUtil.toSignalServiceAddress(context, recipient)
++        AppDependencies.protocolStore.aci().getSubDeviceSessions(address.identifier).size
++      } catch (e: IOException) {
++        null
++      }
++    }
++  }
++
+   fun observeRecipient(recipientId: RecipientId): Flow<Recipient> {
+     return Recipient.observable(recipientId).asFlow()
+   }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt
+index 7af5446..a21cf90 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt
+@@ -86,6 +86,13 @@ fun IndividualSettingsScreen(
+         name = state.recipient.getDisplayName(context),
+         storyViewState = state.storyViewState,
+         subhead = state.recipient.combinedAboutAndEmoji,
++        deviceSummary = state.linkedDeviceCount?.let { count ->
++          if (count == 0) {
++            stringResource(R.string.LinkDeviceFragment__no_linked_devices)
++          } else {
++            "${stringResource(R.string.preferences__linked_devices)}: $count"
++          }
++        },
+         showVerifiedBadge = state.recipient.showVerified,
+         showSystemContactBadge = state.recipient.isSystemContact,
+         badges = state.recipient.badges,
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt
+index 21c9610..fbad94d 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt
+@@ -20,6 +20,7 @@ data class IndividualSettingsState(
+   val threadId: Long = -1L,
+   val storyViewState: StoryViewState = StoryViewState.NONE,
+   val isDeprecatedOrUnregistered: Boolean = false,
++  val linkedDeviceCount: Int? = null,
+   val displayInternalRecipientDetails: Boolean = false,
+   val starredMessagesEnabled: Boolean = false,
+   val disappearingMessagesLifespan: Int = 0,
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt
+index 585a42f..005957a 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt
+@@ -241,7 +241,8 @@ class IndividualSettingsViewModel(
+         repository.refreshRecipient(recipientId)
+       }
+       is IndividualSettingsEvent.RecipientChanged -> {
+-        _state.update { it.applyRecipient(event.recipient) }
++        val count = if (kind == ConversationSettingsKind.INDIVIDUAL) repository.linkedDeviceCount(event.recipient) else null
++        _state.update { it.applyRecipient(event.recipient).copy(linkedDeviceCount = count) }
+       }
+       is IndividualSettingsEvent.StoryViewStateChanged -> {
+         _state.update { it.copy(storyViewState = event.storyViewState) }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/ConversationHeader.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/ConversationHeader.kt
+index c8a5f9b..59ab7e6 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/ConversationHeader.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/ConversationHeader.kt
+@@ -76,6 +76,7 @@ fun ConversationHeader(
+   onBadgeClick: (Badge) -> Unit = {},
+   onNameClick: (() -> Unit)? = null,
+   onAvatarViewCreated: (View) -> Unit = {},
++  deviceSummary: String? = null,
+   underName: @Composable ColumnScope.() -> Unit = {}
+ ) {
+   Column(modifier = modifier) {
+@@ -113,6 +114,16 @@ fun ConversationHeader(
+           modifier = Modifier.padding(top = 8.dp)
+         )
+       }
++
++      if (deviceSummary != null) {
++        Text(
++          text = deviceSummary,
++          style = MaterialTheme.typography.bodyMedium,
++          color = MaterialTheme.colorScheme.onSurfaceVariant,
++          textAlign = TextAlign.Center,
++          modifier = Modifier.padding(top = 4.dp)
++        )
++      }
+     }
+   }
+ }

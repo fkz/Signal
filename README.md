@@ -8,6 +8,12 @@ The GitHub build uses `io.github.fkz.signal` for both the application ID and And
 
 **Use a separate phone number for testing.** This build connects to Signal's production servers. Registering your active number again can disconnect your current primary device, even though the apps have different IDs.
 
+## Linked devices in contact profiles
+
+Open a one-to-one chat and tap the contact's name. The profile shows how many linked devices this app knows about, excluding the primary device. The count comes from local Signal sessions and may lag behind device changes. A zero means there are no known secondary sessions. The row stays hidden for groups, Note to Self, release notes, unregistered contacts and unavailable addresses.
+
+This [patch](patches/0005-contact-linked-devices.patch) adapts [Molly's linked device count](https://github.com/mollyim/mollyim-android/commit/4c4bc29f2b6492e7bca0ced259b7b9c4b824b45f) to Signal's Compose contact screen.
+
 ## Internal details and Labs
 
 This release build keeps Signal's **Internal Details** buttons for messages and conversations. In **Settings → Internal Settings**, use the **'Internal Details' button** switch to hide or show the conversation button. **Settings → Labs** exposes Signal's experimental features with their upstream defaults. Several start enabled, including plaintext chat export. Exported text can contain private messages.
