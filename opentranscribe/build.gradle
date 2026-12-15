@@ -1,0 +1,18 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:8.7.2' }
+}
+apply plugin: 'com.android.library'
+
+group = 'org.opentranscribe'
+version = '1.0.0-SNAPSHOT'
+
+android {
+    namespace 'org.opentranscribe.v1'
+    compileSdk 35
+    defaultConfig { minSdk 26 }
+    buildFeatures { aidl true }
+}
+
+repositories { google(); mavenCentral() }
+dependencies { testImplementation 'junit:junit:4.13.2' }
