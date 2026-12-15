@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+base=https://fkz.github.io/Signal
+url=$base/fdroid/repo
+tools="$ANDROID_HOME/build-tools/36.0.0"
+src=$(dirname "$(realpath "$0")")
+site="$RUNNER_TEMP/site"
+mkdir -p "$site/fdroid/repo" "$site/fdroid/metadata"
+cp "$src/io.github.fkz.signal.yml" "$site/fdroid/metadata/"
+cp Signal-Teilen-arm64.apk "$RUNNER_TEMP/new.apk"
+cd "$site/fdroid"
+verify() {
+  "$tools/apksigner" verify --print-certs "$1" > "$RUNNER_TEMP/cert"
+  grep -Fxq "Signer #1 certificate SHA-256 digest: $APK_FP" "$RUNNER_TEMP/cert"
+  "$tools/aapt2" dump badging "$1" > "$RUNNER_TEMP/info"
+  head -1 "$RUNNER_TEMP/info" | grep -q "^package: name='io.github.fkz.signal' "
+  code=$(sed -n "1s/.*versionCode='\\([0-9]*\\)'.*/\\1/p" "$RUNNER_TEMP/info")
+  version=$(sed -n "1s/.*versionName='\\([^']*\\)'.*/\\1/p" "$RUNNER_TEMP/info")
+  [[ "$code" =~ ^[1-9][0-9]{0,9}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-fkz\.[0-9]+$ ]]
+}
+verify "$RUNNER_TEMP/new.apk"
+latest=$code
+name=$version
+cp "$RUNNER_TEMP/new.apk" "repo/io.github.fkz.signal_$latest.apk"
+printf '%s\n' "$latest" > ../versions.txt
+status=$(curl -sSL --retry 3 -o "$RUNNER_TEMP/previous" -w '%{http_code}' "$base/versions.txt")
+if [[ "$status" == 200 ]]; then
+  while read -r old; do
+    [[ "$old" =~ ^[1-9][0-9]{0,9}$ ]]
+    (( old <= latest )) || { echo "Refusing downgrade"; exit 1; }
+    file="io.github.fkz.signal_$old.apk"
+    curl -fsSL --retry 3 "$url/$file" -o "$RUNNER_TEMP/old.apk"
+    verify "$RUNNER_TEMP/old.apk"
+    [[ "$code" == "$old" ]]
+    if [[ "$old" == "$latest" ]]; then
+      cmp "$RUNNER_TEMP/old.apk" "repo/$file"
+      continue
+    fi
+    cp "$RUNNER_TEMP/old.apk" "repo/$file"
+    echo "$old" >> ../versions.txt
+    if [[ $(wc -l < ../versions.txt) -ge 3 ]]; then break; fi
+  done < "$RUNNER_TEMP/previous"
+elif [[ "$status" != 404 ]]; then
+  exit 1
+fi
+printf 'CurrentVersion: %s\nCurrentVersionCode: %s\n' "$name" "$latest" >> metadata/io.github.fkz.signal.yml
+fp=$(cat "$src/fingerprint")
+[[ "$fp" =~ ^[0-9A-F]{64}$ ]]
+link="$url?fingerprint=$fp"
+qrencode -s 10 -o ../repo.png "$link"
+sed -e "s|REPO_LINK|$link|g;s|REPO_FP|$fp|g;s|APK_FP|$APK_FP|g;s|VERSION_NAME|$name|g" "$src/index.html" > ../index.html
+umask 077
+ks=$(mktemp "$RUNNER_TEMP/repo-key.XXXXXXXX")
+trap 'rm -f "$ks" config.yml; rm -rf metadata tmp stats' EXIT
+printf '%s' "$FDROID_KEYSTORE_B64" | base64 -d > "$ks"
+unset FDROID_KEYSTORE_B64
+actual=$(keytool -exportcert -alias repo -keystore "$ks" -storepass:env FDROID_PASSWORD | sha256sum | cut -d' ' -f1)
+[[ "${actual^^}" == "$fp" ]]
+cat > config.yml <<CONFIG
+repo_url: $url
+repo_name: Signal Teilen
+repo_description: Unofficial ARM64 builds of Signal Teilen
+repo_keyalias: repo
+keystore: $ks
+keystorepass: '$FDROID_PASSWORD'
+keypass: '$FDROID_PASSWORD'
+sdk_path: $ANDROID_HOME
+apksigner: $tools/apksigner
+CONFIG
+unset FDROID_PASSWORD
+fdroid update
+jarsigner -verify repo/entry.jar
+jarsigner -verify repo/index-v1.jar
+jq -e --arg v "$latest" '.packages["io.github.fkz.signal"].versions | any(.manifest.versionCode == ($v|tonumber))' repo/index-v2.json
+mkdir -p "$RUNNER_TEMP/public/fdroid"
+cp -r repo "$RUNNER_TEMP/public/fdroid/"
+cp ../{index.html,repo.png,versions.txt} "$RUNNER_TEMP/public/"
+test "$(du -sb "$RUNNER_TEMP/public" | cut -f1)" -lt 990000000

@@ -1,0 +1,82 @@
+name: Publish existing signed APK
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build run ID containing Signal-Teilen-arm64
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Signal-Teilen-arm64
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - run: |
+          sha256sum --check SHA256SUMS
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+      - name: Prepare F-Droid publication
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: publisher
+          sparse-checkout: fdroid
+      - name: Install F-Droid tools
+        run: bash publisher/fdroid/install.sh
+      - name: Test index generation with a disposable key
+        env:
+          APK_FP: ${{ vars.FKZ_CERT_SHA256 }}
+        run: bash publisher/fdroid/test.sh
+
+  sign:
+    needs: test
+    runs-on: ubuntu-24.04
+    environment: signing
+    concurrency: signal-pages-signing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Signal-Teilen-arm64
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - run: |
+          sha256sum --check SHA256SUMS
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+      - name: Prepare F-Droid publication
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: publisher
+          sparse-checkout: fdroid
+      - name: Install F-Droid tools
+        run: bash publisher/fdroid/install.sh
+      - name: Generate signed F-Droid repository
+        env:
+          APK_FP: ${{ vars.FKZ_CERT_SHA256 }}
+          FDROID_KEYSTORE_B64: ${{ secrets.FDROID_KEYSTORE_B64 }}
+          FDROID_PASSWORD: ${{ secrets.FDROID_PASSWORD }}
+        run: bash publisher/fdroid/publish.sh
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          path: ${{ runner.temp }}/public
+
+  deploy:
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency: signal-pages-deploy
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

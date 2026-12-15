@@ -8,6 +8,16 @@ The GitHub build uses `io.github.fkz.signal` for both the application ID and And
 
 **Use a separate phone number for testing.** This build connects to Signal's production servers. Registering your active number again can disconnect your current primary device, even though the apps have different IDs.
 
+## Install with F-Droid
+
+Open the [repository page](https://fkz.github.io/Signal/) and scan the QR code or add `https://fkz.github.io/Signal/fdroid/repo` in F-Droid. Verify the SHA-256 fingerprint of the repository key before trusting it.
+
+```text
+BACC588E78F6BA9EE14C61C58FF6E125F2B0C4971AE7509E01F571B1D9F4A2E3
+```
+
+The repository serves up to three approved versions. The APK certificate stays the same across updates. F-Droid checks for updates according to your client settings.
+
 ## Linked devices in contact profiles
 
 Open a one-to-one chat and tap the contact's name. The profile shows how many linked devices this app knows about, excluding the primary device. The count comes from local Signal sessions and may lag behind device changes. A zero means there are no known secondary sessions. The row stays hidden for groups, Note to Self, release notes, unregistered contacts and unavailable addresses.
@@ -27,7 +37,7 @@ Open [Signal Teilen ARM64](https://github.com/fkz/Signal/actions/workflows/build
 - **Unsigned build** — Leave signing unchecked. Pushes to `main` and pull requests targeting `main` also run unsigned builds. Download **unsigned-arm64** from **Artifacts** and extract `unsigned.apk`. Sign it before installing.
 - **Signed build** — After configuring signing, select the signing checkbox. Review the commit and workflow after the build finishes. Under **Review deployments**, approve the **signing** environment. Download **Signal-Teilen-arm64**, extract the archive and open the APK. The archive also includes `SHA256SUMS`.
 
-Only a manual run on `main` with signing enabled starts the signing job. It runs on a fresh runner without checking out the repository or running Gradle. It checks the APK digest, application ID and alignment before signing, then verifies the signing certificate fingerprint. The workflow does not publish releases or install updates automatically.
+Only a manual run on `main` with signing enabled starts the signing job. It runs on a fresh runner without running Gradle. It checks out publication tools only after signing the APK. It checks the APK digest, application ID and alignment before signing, then verifies the signing certificate fingerprint. After signing, the workflow publishes the APK and a signed F-Droid index to GitHub Pages. It does not create GitHub Releases.
 
 ## Build locally
 
@@ -86,6 +96,12 @@ gh secret set FKZ_STORE_PASSWORD --env signing --repo "$REPO"
 ```
 
 The last command prompts for the keystore password without displaying it. The public Actions variable `FKZ_CERT_SHA256` contains 64 lowercase hexadecimal characters. The two environment secrets are available to the signing step. Base64 provides no encryption.
+
+## Publish to GitHub Pages
+
+Use GitHub Actions as the Pages source. Keep a separate RSA keystore with alias `repo` and matching key and store passwords. Back it up offline. Store the Base64 keystore as `FDROID_KEYSTORE_B64` and its password as `FDROID_PASSWORD` in the protected `signing` environment. The public certificate digest must match [fdroid/fingerprint](fdroid/fingerprint).
+
+Approving a signed build also authorizes public distribution. To publish an existing signed artifact, run **Publish existing signed APK** on main with the original build run ID. A disposable key tests index generation before approval. The workflow verifies the APK certificate and package, refuses downgrades and publishes only static files. Keep the signing environment restricted to main.
 
 ## Update Signal Android
 
