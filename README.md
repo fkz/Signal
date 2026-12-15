@@ -8,6 +8,12 @@ The GitHub build uses `io.github.fkz.signal` for both the application ID and And
 
 **Use a separate phone number for testing.** This build connects to Signal's production servers. Registering your active number again can disconnect your current primary device, even though the apps have different IDs.
 
+## Internal details and Labs
+
+This release build keeps Signal's **Internal Details** buttons for messages and conversations. In **Settings → Internal Settings**, use the **'Internal Details' button** switch to hide or show the conversation button. **Settings → Labs** exposes Signal's experimental features with their upstream defaults. Several start enabled, including plaintext chat export. Exported text can contain private messages.
+
+The [UI patch](patches/0004-internal-details-and-labs.patch) leaves Android debugging and the global internal-user flag unchanged. Some internal controls still require a debug build or an internal account. **Disable internal user flag** temporarily hides these additions until the app process restarts.
+
 ## Build with GitHub Actions
 
 Open [Signal Teilen ARM64](https://github.com/fkz/Signal/actions/workflows/build.yml), select **Run workflow** and choose `main`.
