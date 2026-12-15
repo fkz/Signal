@@ -1,80 +1,94 @@
-# Signal Teilen für Android
+# Signal Teilen for Android
 
-Persönlicher Patch-Satz für [Signal Android](https://github.com/signalapp/Signal-Android). Das Repository enthält die Änderungen, die festgelegte Basis und die Build-Automatisierung. Es enthält keinen Signal-Quellbaum, keinen privaten Schlüssel und keine APK. Inoffizieller Fork für ARM64, mit den produktiven Signal-Servern.
+Signal Teilen is an unofficial ARM64 build of [Signal Android](https://github.com/signalapp/Signal-Android) that lets you share a single attachment, such as a voice message or photo, directly from a chat to another app. View-once media and albums are excluded.
 
-## Was wird gebaut?
+This repository contains the [patches](patches), the [pinned upstream version](upstream.lock) and the tools to build and update the app. The build downloads Signal's source code and verifies the Gradle distribution checksum. Private keys and APKs stay out of Git.
 
-- Der erste Patch ergänzt „Teilen“ für einzelne Anhänge im Chat. Sprachnachrichten und Fotos lassen sich direkt an eine andere App übergeben. Einmalansichten und Alben sind ausgeschlossen.
-- Der zweite Patch setzt für die GitHub-Variante die App-ID und den Android-Kontotyp auf `io.github.fkz.signal`. Im Launcher steht „Signal Teilen“. Die App hat einen eigenen Datenspeicher. Sie aktualisiert weder das Original noch die bisherige Test-App mit der Endung `.teilentest`.
-- Der dritte Patch prüft die SHA-256-Summe der Gradle-Distribution. Beim Wechsel der Gradle-Version den Patch mit der neuen offiziellen Prüfsumme aktualisieren.
-- Verwende zum Testen eine separate Nummer. Eine erneute Registrierung mit deiner aktiven Nummer kann das bisherige Hauptgerät abmelden. Eine andere App-ID ändert daran nichts.
+The GitHub build uses `io.github.fkz.signal` for both the application ID and Android account type. It appears as **Signal Teilen** in the launcher and stores its data separately. You can install it alongside official Signal and the earlier `.teilentest` build. It cannot update either of them in place.
 
-## GitHub Actions
+**Use a separate phone number for testing.** This build connects to Signal's production servers. Registering your active number again can disconnect your current primary device, even though the apps have different IDs.
 
-Unter **Actions → Signal Teilen ARM64 → Run workflow** den Branch `main` wählen. Den Haken für die Signatur zunächst auslassen. Pushes auf main und Pull Requests nach main laufen ebenfalls ohne Signaturschlüssel. Nach dem Build liegt unter **Artifacts → unsigned-arm64** die Datei `unsigned.apk`. Vor der Installation muss sie signiert werden.
+## Build with GitHub Actions
 
-Für einen signierten Build nach der Einrichtung **Run workflow** mit aktiviertem Haken ausführen. Nach dem Build den Commit und Workflow prüfen und unter **Review deployments** die Umgebung **signing** freigeben. Nur dieser manuelle Lauf auf main startet den zweiten Job. Er läuft auf einem frischen Runner ohne Checkout und ohne Gradle. Er prüft die übertragene Prüfsumme, App-ID, Ausrichtung und nach dem Signieren den Zertifikatsfingerabdruck. Das Artefakt **Signal-Teilen-arm64** enthält die installierbare APK und SHA256SUMS. Das Archiv entpacken und die APK öffnen. Es werden keine öffentlichen Releases oder automatischen App-Updates erzeugt.
+Open [Signal Teilen ARM64](https://github.com/fkz/Signal/actions/workflows/build.yml), select **Run workflow** and choose `main`.
 
-## Einmalig einen eigenen Schlüssel erzeugen
+- **Unsigned build** — Leave signing unchecked. Pushes to `main` and pull requests targeting `main` also run unsigned builds. Download **unsigned-arm64** from **Artifacts** and extract `unsigned.apk`. Sign it before installing.
+- **Signed build** — After configuring signing, select the signing checkbox. Review the commit and workflow after the build finishes. Under **Review deployments**, approve the **signing** environment. Download **Signal-Teilen-arm64**, extract the archive and open the APK. The archive also includes `SHA256SUMS`.
 
-Nur lokal auf deinem Rechner mit JDK 21 ausführen. Der folgende Befehl fragt das Passwort interaktiv ab. Bei NixOS stellt `nix-shell -p jdk21 gh` die Werkzeuge bereit.
+Only a manual run on `main` with signing enabled starts the signing job. It runs on a fresh runner without checking out the repository or running Gradle. It checks the APK digest, application ID and alignment before signing, then verifies the signing certificate fingerprint. The workflow does not publish releases or install updates automatically.
 
-```bash
-umask 077
-mkdir -p "$HOME/.local/share/fkz-signing"
-KS="$HOME/.local/share/fkz-signing/signal.p12"
-keytool -genkeypair -storetype PKCS12 -keystore "$KS" -alias fkz \
-  -keyalg RSA -keysize 4096 -validity 12000 -dname 'CN=FKZ Android'
-keytool -list -v -keystore "$KS" -alias fkz
-```
+## Build locally
 
-Sichere die P12-Datei verschlüsselt an einem zweiten Ort und verwahre das Passwort im Passwortmanager. Behalte für alle Updates denselben Schlüssel. Der Alias ist `fkz`, der Schlüssel verwendet dasselbe Passwort wie die Datei. Keystore, Passwort und Base64-Text gehören weder in Git noch in Chat, Issues oder Build-Logs. GitHub Secrets ersetzen kein Backup.
-
-### Option A – ausschließlich lokal signieren
-
-Diese Option hält den Schlüssel auch von GitHub fern. Das unsignierte Artefakt entpacken. Mit Android Build Tools 36.0.0 unter ANDROID_HOME und JDK 21 ausführen.
-
-```bash
-scripts/sign-local.sh /pfad/zu/unsigned.apk "$KS"
-```
-
-Den ausgegebenen SHA-256-Fingerabdruck des Zertifikats mit dem eigenen vergleichen. Für spätere Builds die vorherige Ausgabedatei zuerst verschieben.
-
-### Option B – signieren mit GitHub Actions
-
-Wer Workflows im Repository verändern darf, könnte sie zum Auslesen von Secrets oder zum Signieren anderer APKs verwenden. Ein separater Job schützt vor dem direkten Zugriff des Gradle-Builds, aber nicht vor bösartigen Änderungen der Workflow-Datei. Beschränke Schreibrechte, prüfe Änderungen an Workflows und entziehe Integrationen mit Schreibrechten bei Bedarf vor dem Einrichten der Secrets den Zugriff. Bei strenger Trennung Option A wählen.
-
-Wenn du GitHub für die Signatur nutzen willst, zuerst mit `gh auth login` anmelden. Im lokalen Terminal den richtigen Eigentümer prüfen und dann die folgenden Befehle in derselben Bash-Sitzung wie oben ausführen. Der letzte Befehl fragt das Keystore-Passwort verdeckt ab.
-
-```bash
-REPO=fkz/Signal
-gh repo view "$REPO" --json nameWithOwner,visibility
-set -o pipefail
-CERT=$(keytool -exportcert -alias fkz -keystore "$KS" | sha256sum | cut -d' ' -f1) &&
-  gh variable set FKZ_CERT_SHA256 --repo "$REPO" --body "$CERT"
-base64 -w0 "$KS" | gh secret set --env signing FKZ_KEYSTORE_B64 --repo "$REPO"
-gh secret set --env signing FKZ_STORE_PASSWORD --repo "$REPO"
-```
-
-`FKZ_CERT_SHA256` ist eine öffentliche Actions-Variable mit 64 kleinen Hexadezimalzeichen. Die beiden anderen Werte sind Secrets der Umgebung `signing`. Base64 ist eine Kodierung und bietet keinen Schutz. Der Workflow liest die Secrets ausschließlich im Signierschritt.
-
-## Auf eine neue Basis wechseln
-
-Die drei Zeilen in [upstream.lock](upstream.lock) enthalten den Signal-Tag, die vollständige Commit-ID des Tags und die eigene Revision von 1 bis 99. Die erste Basis ist [v8.39.2](https://github.com/signalapp/Signal-Android/releases/tag/v8.39.2) bei [a012ce59](https://github.com/signalapp/Signal-Android/commit/a012ce59ad3838d4fa90c0e899cf4c59774abb6f). Bei annotierten Tags die Commit-ID mit `git rev-parse 'v8.39.2^{commit}'` ermitteln.
-
-1. Bei Änderungen auf gleicher Basis die dritte Zeile erhöhen. Auf einer neuen Basis kann sie bei 1 beginnen, wenn der neue versionCode größer ist. Er berechnet sich als Signal canonicalVersionCode × 100 + Revision.
-2. Die Patches in lexikografischer Reihenfolge prüfen. Ein geänderter Tag, ein abweichender Versionsname oder ein Patch-Konflikt stoppt den Build. Patches bei Bedarf im frischen Checkout aktualisieren. Nur die Patch-Dateien und die Pin-Datei committen.
-3. Das Artefakt und den versionCode prüfen, bevor du die nächste Version mit demselben Zertifikat signierst. Für installierte Versionen regelmäßig einen aktuellen Signal-Tag einpflegen.
-
-## Lokal nachbauen
-
-Linux mit Bash, git, JDK 21, ANDROID_HOME, SDK-Plattform 37.0, Build Tools 36.0.0 und NDK 28.0.13004108. Der Build benötigt mehrere GB RAM und freien Speicher. Der Workflow nutzt Signals Gradle-Wrapper und die Variante githubProdRelease. Das ist ein modifizierter Build, kein Vergleich mit der offiziellen Signal-APK.
+On Linux, install Bash, Git, JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0 and NDK 28.0.13004108. Set `ANDROID_HOME` to the SDK directory. Allow several gigabytes of RAM and free disk space.
 
 ```bash
 scripts/prepare.sh
 scripts/build.sh
 ```
 
-`work/` ist ein separater Git-Checkout und bleibt lokal. Vor einem erneuten Prepare diesen Ordner verschieben. `out/` enthält die unsignierte APK und Prüfberichte. Falls mehr RAM verfügbar ist, kann z. B. `BUILD_HEAP_MB=6100 scripts/build.sh` verwendet werden.
+The first script creates a separate Signal checkout in `work/`. Move it aside before running the script again. The second uses Signal's Gradle wrapper to build `githubProdRelease` and writes the unsigned APK and verification reports to `out/`. Adjust the heap with `BUILD_HEAP_MB=6100 scripts/build.sh` if needed. This build includes local patches, so its APK will differ from Signal's official APK.
 
-Der Signal-Quellcode steht unter AGPL-3.0. Die Patches stehen unter AGPL-3.0-only. Bei Weitergabe die Lizenz und den zugehörigen vollständigen Quellcode berücksichtigen. Siehe [Signal-Lizenz](https://github.com/signalapp/Signal-Android/blob/v8.39.2/LICENSE).
+## Set up signing
+
+### Create a key once
+
+**Reuse your existing key for updates.** For a new installation, run the following locally with JDK 21. On NixOS, `nix-shell -p jdk21 gh` provides the tools. Set `KS` to a secure location outside the repository. The command prompts for a password.
+
+```bash
+umask 077
+read -r -p 'Absolute path for the new PKCS12 keystore: ' KS
+keytool -genkeypair -storetype PKCS12 -keystore "$KS" -alias fkz \
+  -keyalg RSA -keysize 4096 -validity 12000 -dname 'CN=FKZ Android'
+keytool -list -v -keystore "$KS" -alias fkz
+```
+
+The key alias is `fkz`. Use the same password for the key and the keystore. Keep an encrypted backup in a second location and save the password in a password manager. Keep the keystore, its Base64 encoding and the password out of Git, chats, issues and build logs. GitHub Secrets cannot replace a backup.
+
+### Option A — Sign locally
+
+To keep the key off GitHub, extract the unsigned artifact and run the following with JDK 21 and Android Build Tools 36.0.0 under `ANDROID_HOME`. Set `KS` to your keystore path.
+
+```bash
+scripts/sign-local.sh /path/to/unsigned.apk "$KS"
+```
+
+Compare the printed SHA-256 certificate fingerprint with your own. Move the previous `Signal-Teilen-arm64.apk` aside before signing another build.
+
+### Option B — Sign with GitHub Actions
+
+The separate signing job keeps secrets away from Gradle. Anyone who can modify the workflow could still try to extract secrets or sign a different APK. Restrict write access, review workflow changes and remove unnecessary integrations. Configure the `signing` environment to require a trusted reviewer and allow only `main`. Choose local signing if you need stronger isolation.
+
+Sign in with `gh auth login`. In the same Bash session, confirm that `KS` points to your keystore and check the repository owner before uploading anything. Change `REPO` if you maintain your own fork.
+
+```bash
+REPO=fkz/Signal
+gh repo view "$REPO" --json nameWithOwner,visibility
+```
+
+```bash
+set -o pipefail
+CERT=$(keytool -exportcert -alias fkz -keystore "$KS" | sha256sum | cut -d' ' -f1) &&
+  gh variable set FKZ_CERT_SHA256 --repo "$REPO" --body "$CERT"
+base64 -w0 "$KS" | gh secret set FKZ_KEYSTORE_B64 --env signing --repo "$REPO"
+gh secret set FKZ_STORE_PASSWORD --env signing --repo "$REPO"
+```
+
+The last command prompts for the keystore password without displaying it. The public Actions variable `FKZ_CERT_SHA256` contains 64 lowercase hexadecimal characters. The two environment secrets are available to the signing step. Base64 provides no encryption.
+
+## Update Signal Android
+
+The [Codex update skill](.agents/skills/signal-update/SKILL.md) checks stable releases and tests each update on a separate branch before advancing `main`. Scheduling runs separately from the skill. To check for updates without changing the repository, use the following command.
+
+```bash
+python3 .agents/skills/signal-update/scripts/check.py upstream.lock
+```
+
+[upstream.lock](upstream.lock) records the release tag, full upstream commit ID and fork revision (1–99), one per line. The first build used [v8.39.2](https://github.com/signalapp/Signal-Android/releases/tag/v8.39.2) at [a012ce59](https://github.com/signalapp/Signal-Android/commit/a012ce59ad3838d4fa90c0e899cf4c59774abb6f). Resolve annotated tags in the upstream checkout with `git rev-parse 'v8.39.2^{commit}'`.
+
+1. Increment the revision for changes on the same base. Reset it to 1 on a new base only if the Android version code increases. The formula is `canonicalVersionCode × 100 + revision`.
+2. Run `scripts/prepare.sh` to apply patches in filename order. A moved tag, version mismatch or patch conflict stops the build. Refresh patches in a clean checkout. If Gradle changes, update the checksum patch using the official SHA-256 digest for that distribution.
+3. Commit only the updated patches and lock file for a version bump. Check the artifact and version code before signing with the existing key.
+
+## License
+
+Signal Android is licensed under the [AGPL-3.0](https://github.com/signalapp/Signal-Android/blob/v8.39.2/LICENSE). The patches are licensed under AGPL-3.0-only. When distributing builds, include the applicable license and make the complete corresponding source available.

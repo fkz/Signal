@@ -8,3 +8,7 @@
 *.pem
 *.key
 .env*
+
+# Machine-specific update helpers and configuration
+/.local/
+__pycache__/
