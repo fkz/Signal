@@ -5,10 +5,6 @@ import os
 import sys
 from pathlib import Path
 
-# Original signed index for 8.39.2-fkz.1, before the first index rebuild.
-FIRST_PUBLISHED = {
-    "7a1c57e61f0d4c4a9afafcac9f1921b4a7cd539f62ef4b032a7bef35799b6e12": 1797358346000
-}
 
 
 def dates(index):
@@ -18,7 +14,6 @@ def dates(index):
 
 def main():
     previous = dates(json.loads(Path(sys.argv[1]).read_text()))
-    previous.update(FIRST_PUBLISHED)
     if len(sys.argv) == 3:
         for digest, added in dates(json.loads(Path(sys.argv[2]).read_text())).items():
             if digest in previous and previous[digest] != added:
