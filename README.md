@@ -13,7 +13,7 @@ Persönlicher Patch-Satz für [Signal Android](https://github.com/signalapp/Sign
 
 Unter **Actions → Signal Teilen ARM64 → Run workflow** den Branch `main` wählen. Den Haken für die Signatur zunächst auslassen. Pushes auf main und Pull Requests nach main laufen ebenfalls ohne Signaturschlüssel. Nach dem Build liegt unter **Artifacts → unsigned-arm64** die Datei `unsigned.apk`. Vor der Installation muss sie signiert werden.
 
-Für einen signierten Build nach der Einrichtung **Run workflow** mit aktiviertem Haken ausführen. Nur dieser manuelle Lauf auf main startet den zweiten Job. Er läuft auf einem frischen Runner ohne Checkout und ohne Gradle. Er prüft die übertragene Prüfsumme, App-ID, Ausrichtung und nach dem Signieren den Zertifikatsfingerabdruck. Das Artefakt **Signal-Teilen-arm64** enthält die installierbare APK und SHA256SUMS. Das Archiv entpacken und die APK öffnen. Es werden keine öffentlichen Releases oder automatischen App-Updates erzeugt.
+Für einen signierten Build nach der Einrichtung **Run workflow** mit aktiviertem Haken ausführen. Nach dem Build den Commit und Workflow prüfen und unter **Review deployments** die Umgebung **signing** freigeben. Nur dieser manuelle Lauf auf main startet den zweiten Job. Er läuft auf einem frischen Runner ohne Checkout und ohne Gradle. Er prüft die übertragene Prüfsumme, App-ID, Ausrichtung und nach dem Signieren den Zertifikatsfingerabdruck. Das Artefakt **Signal-Teilen-arm64** enthält die installierbare APK und SHA256SUMS. Das Archiv entpacken und die APK öffnen. Es werden keine öffentlichen Releases oder automatischen App-Updates erzeugt.
 
 ## Einmalig einen eigenen Schlüssel erzeugen
 
@@ -52,11 +52,11 @@ gh repo view "$REPO" --json nameWithOwner,visibility
 set -o pipefail
 CERT=$(keytool -exportcert -alias fkz -keystore "$KS" | sha256sum | cut -d' ' -f1) &&
   gh variable set FKZ_CERT_SHA256 --repo "$REPO" --body "$CERT"
-base64 -w0 "$KS" | gh secret set FKZ_KEYSTORE_B64 --repo "$REPO"
-gh secret set FKZ_STORE_PASSWORD --repo "$REPO"
+base64 -w0 "$KS" | gh secret set --env signing FKZ_KEYSTORE_B64 --repo "$REPO"
+gh secret set --env signing FKZ_STORE_PASSWORD --repo "$REPO"
 ```
 
-`FKZ_CERT_SHA256` ist eine öffentliche Actions-Variable mit 64 kleinen Hexadezimalzeichen. Die beiden anderen Werte sind Repository Secrets. Base64 ist eine Kodierung und bietet keinen Schutz. Der Workflow liest die Secrets ausschließlich im Signierschritt.
+`FKZ_CERT_SHA256` ist eine öffentliche Actions-Variable mit 64 kleinen Hexadezimalzeichen. Die beiden anderen Werte sind Secrets der Umgebung `signing`. Base64 ist eine Kodierung und bietet keinen Schutz. Der Workflow liest die Secrets ausschließlich im Signierschritt.
 
 ## Auf eine neue Basis wechseln
 

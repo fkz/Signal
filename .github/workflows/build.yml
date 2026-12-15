@@ -31,7 +31,8 @@ jobs:
           java-version: '21'
       - run: scripts/prepare.sh
       - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.0.13004108'
+        run: >-
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.0.13004108'
       - run: scripts/build.sh
       - id: digest
         run: echo "sha=$(sha256sum out/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -46,6 +47,7 @@ jobs:
   sign:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign
     needs: build
+    environment: signing
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {}
@@ -62,7 +64,7 @@ jobs:
           set -euo pipefail
           [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]
           echo "$SHA  incoming/unsigned.apk" | sha256sum --check
-          sdkmanager 'build-tools;36.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt2" dump badging incoming/unsigned.apk > badging.txt
           grep -F "package: name='io.github.fkz.signal'" badging.txt
