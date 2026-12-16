@@ -10,8 +10,8 @@ cp scripts/{prepare.sh,build.sh,maven-aliases.py} "$src/scripts/"
 cp patches/*.patch "$src/patches/"
 cp tests/test_audio_transcript.py "$src/tests/"
 target=default
-if [[ ${1:-} == --deps ]]; then
-  target=deps
+if [[ ${1:-} == --deps || ${1:-} == --source ]]; then
+  target=${1#--}
   shift
 fi
 nix build "path:$src#$target" "$@"

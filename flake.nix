@@ -26,6 +26,12 @@
         inherit tag;
         leaveDotGit = true;
         fetchSubmodules = false;
+        # Git packfiles can differ across fetches. Keep only the original
+        # commit object alongside the checkout in the fixed-output hash.
+        postFetch = ''
+          git -C "$out" cat-file commit HEAD > "$out/.upstream-commit"
+          rm -rf "$out/.git"
+        '';
         hash = builtins.elemAt pin 3;
       };
       distribution = pkgs.fetchurl {
@@ -52,8 +58,15 @@
         cp ${./upstream.lock} upstream.lock
         cp -r ${source} work
         chmod -R u+w work
-        git -C work read-tree HEAD
-        git -C work update-index --refresh
+        # Recreate a shallow checkout for Gradle and the patch checks.
+        mv work/.upstream-commit upstream.commit
+        git -C work init -q --object-format=sha1
+        git -C work add -f .
+        rev=$(git -C work hash-object -w -t commit ../upstream.commit)
+        echo "$rev" > work/.git/shallow
+        test "$(git -C work write-tree)" = "$(git -C work rev-parse "$rev^{tree}")"
+        git -C work update-ref HEAD "$rev"
+        git -C work tag "${tag}"
         bash scripts/prepare.sh --existing
         cp -r ${./tests} tests
         python3 tests/test_audio_transcript.py
@@ -80,7 +93,7 @@
       };
     in {
       packages.${system} = {
-        inherit deps;
+        inherit deps source;
         default = build {
           name = "signal-teilen-${tag}-${builtins.elemAt pin 2}";
           setup = ''

@@ -19,7 +19,7 @@ The checker compares the pinned version with the latest published stable GitHub 
 
 ## Prepare the patch set
 
-1. Verify the release tag, its resolved commit and the version name. Compare `canonicalVersionCode` in `app/build.gradle.kts` at the old and new upstream commits. Write the new tag, full commit ID, revision `1` and the Nix fetchgit SHA-256 (SRI, including Git metadata) to `upstream.lock`, one per line. Confirm that the resulting Android version code increases (upstream code × 100 + revision).
+1. Verify the release tag, its resolved commit and the version name. Compare `canonicalVersionCode` in `app/build.gradle.kts` at the old and new upstream commits. Write the new tag, full commit ID, revision `1` and the Nix fetchgit SHA-256 (SRI, including the original commit object, excluding Git packfiles) to `upstream.lock`, one per line. Confirm that the resulting Android version code increases (upstream code × 100 + revision).
 2. Run `scripts/prepare.sh` in a clean checkout. Resolve mechanical patch conflicts and repeat the check from a clean tree. Preserve `io.github.fkz.signal`, ARM64 support and sharing for individual attachments. Keep view-once media and albums excluded. Verify the official SHA-256 checksum for the exact Gradle distribution.
 3. Keep all safety checks in place. Stop and report any moved tag, ambiguous behavior change or required workflow change. Review the diff and commit only `upstream.lock` and necessary files under `patches/*.patch`.
 
