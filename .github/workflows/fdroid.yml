@@ -36,6 +36,8 @@ jobs:
         run: bash publisher/fdroid/test.sh
 
   sign:
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     needs: test
     runs-on: ubuntu-24.04
     environment: signing
@@ -58,6 +60,7 @@ jobs:
       - name: Install F-Droid tools
         run: bash publisher/fdroid/install.sh
       - name: Generate signed F-Droid repository
+        id: publish
         env:
           APK_FP: ${{ vars.FKZ_CERT_SHA256 }}
           FDROID_KEYSTORE_B64: ${{ secrets.FDROID_KEYSTORE_B64 }}
@@ -80,3 +83,11 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+
+  revision:
+    needs: [sign, deploy]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/revision.yml
+    with:
+      published: ${{ needs.sign.outputs.published }}

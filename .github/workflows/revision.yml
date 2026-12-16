@@ -1,0 +1,39 @@
+name: Advance published F-Droid revision
+on:
+  workflow_call:
+    inputs:
+      published:
+        required: true
+        type: string
+
+jobs:
+  advance:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+      - name: Reserve the next revision if the current one is published
+        env:
+          PUBLISHED: ${{ inputs.published }}
+        run: |
+          mapfile -t pin < upstream.lock
+          revision=${pin[2]}
+          [[ "$revision" =~ ^[1-9][0-9]?$ ]]
+          current="${pin[0]#v}-fkz.$revision"
+          if [[ "$current" != "$PUBLISHED" ]]; then
+            echo "Published $PUBLISHED, main is at $current. Nothing to change."
+            exit 0
+          fi
+          if (( revision == 99 )); then
+            echo "::error::Revision 99 published. Update the upstream base."
+            exit 1
+          fi
+          sed -i "3s/^$revision$/$((revision + 1))/" upstream.lock
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Advance fork revision after publishing $PUBLISHED" -- upstream.lock
+          git push origin HEAD:main

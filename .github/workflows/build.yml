@@ -86,6 +86,8 @@ jobs:
           retention-days: 7
 
   sign:
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.sign))
     needs: build
     environment: signing
@@ -151,6 +153,7 @@ jobs:
       - name: Install F-Droid tools
         run: bash publisher/fdroid/install.sh
       - name: Generate signed F-Droid repository
+        id: publish
         env:
           APK_FP: ${{ vars.FKZ_CERT_SHA256 }}
           FDROID_KEYSTORE_B64: ${{ secrets.FDROID_KEYSTORE_B64 }}
@@ -173,3 +176,11 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+
+  revision:
+    needs: [sign, deploy]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/revision.yml
+    with:
+      published: ${{ needs.sign.outputs.published }}
