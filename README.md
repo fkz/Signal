@@ -58,10 +58,11 @@ The [UI patch](patches/0004-internal-details-and-labs.patch) leaves Android debu
 
 Open [Signal Teilen ARM64](https://github.com/fkz/Signal/actions/workflows/build.yml), select **Run workflow** and choose `main`.
 
-- **Unsigned build** — Leave signing unchecked. Pushes to `main` and pull requests targeting `main` also run unsigned builds. Download **unsigned-arm64** from **Artifacts** and extract `unsigned.apk`. Sign it before installing.
+- **Unsigned build** — Leave signing unchecked. Pull requests targeting `main` also run unsigned builds. Download **unsigned-arm64** from **Artifacts** and extract `unsigned.apk`. Sign it before installing.
 - **Signed build** — After configuring signing, select the signing checkbox. Review the commit and workflow after the build finishes. Under **Review deployments**, approve the **signing** environment. Download **Signal-Teilen-arm64**, extract the archive and open the APK. The archive also includes `SHA256SUMS`.
+- **Sign and publish without rebuilding** — Enable signing, enter the successful main push run ID in `unsigned_run_id` and copy the SHA-256 next to `out/unsigned.apk` from its build log into `unsigned_apk_sha256`. The archive has a different checksum. Check the source commit and APK digest in the run summary before approving **signing**. Unsigned artifacts expire after seven days.
 
-Only a manual run on `main` with signing enabled starts the signing job. It runs on a fresh runner without running Gradle. It checks out publication tools only after signing the APK. It checks the APK digest, application ID and alignment before signing, then verifies the signing certificate fingerprint. After signing, the workflow publishes the APK and a signed F-Droid index to GitHub Pages. It does not create GitHub Releases.
+Every successful push build on `main` requests approval for signing and publication. Manual runs on `main` request approval only when signing is enabled. Reject the deployment to keep a build unsigned. The signing job requires approval in the **signing** environment. It runs on a fresh runner without running Gradle. It checks out publication tools only after signing the APK. It checks the APK digest, application ID and alignment before signing, then verifies the signing certificate fingerprint. After signing, the workflow publishes the APK and a signed F-Droid index to GitHub Pages. It does not create GitHub Releases.
 
 ## Build locally with Nix
 
