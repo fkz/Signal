@@ -41,8 +41,10 @@ to a provider that stores or uploads them. Stories, blocked contacts, view-once
 media and backfill jobs are excluded. Turning the setting off prevents queued
 automatic requests from starting. It cannot revoke audio already shared.
 
-Tap **Transcript details** for the provider, engine and timed segments when
-available. Tap a timestamp or its text in the details to play from that point.
+Tap **Transcript details** to read the transcript full screen. Play, pause
+or seek using the controls at the bottom. Tap a timestamp or its text to
+play from that point without leaving the screen. Provider and engine
+information appear below the transcript.
 During playback the current segment is centered and bold under the player.
 Drag the audio slider to preview a timestamp even while paused. Scroll the
 transcript to read ahead or back without changing playback. Tap **Live** to
