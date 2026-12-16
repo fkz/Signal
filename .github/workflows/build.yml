@@ -86,7 +86,7 @@ jobs:
           retention-days: 7
 
   sign:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.sign))
     needs: build
     environment: signing
     runs-on: ubuntu-24.04
