@@ -42,10 +42,10 @@ media and backfill jobs are excluded. Turning the setting off prevents queued
 automatic requests from starting. It cannot revoke audio already shared.
 
 Tap **Transcript details** to read the transcript full screen. Play, pause
-or seek using the controls at the bottom. Tap a timestamp or its text to
+or drag the same audio waveform used in chat. Tap a timestamp or its text to
 play from that point without leaving the screen. Provider and engine
 information appear below the transcript.
-During playback the current segment is centered and bold under the player.
+During playback the current segment is centered and bold in the transcript.
 Drag the audio slider to preview a timestamp even while paused. Scroll the
 transcript to read ahead or back without changing playback. Tap **Live** to
 follow playback again, or tap a segment to play from there. Recordings

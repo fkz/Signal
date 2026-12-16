@@ -1160,19 +1160,17 @@ index 66db8bf..0e8e14f 100644
        }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptDetailsFragment.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptDetailsFragment.kt
 new file mode 100644
-index 0000000..ee2af6e
+index 0000000..2478256
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptDetailsFragment.kt
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,142 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ContextWrapper
++import android.net.Uri
 +import android.os.Bundle
-+import android.text.format.DateUtils
 +import android.view.MenuItem
 +import android.view.View
-+import android.widget.ImageButton
-+import android.widget.SeekBar
 +import android.widget.TextView
 +import android.widget.Toast
 +import androidx.core.os.bundleOf
@@ -1188,8 +1186,9 @@ index 0000000..ee2af6e
 +import org.signal.core.util.Util
 +import org.thoughtcrime.securesms.R
 +import org.thoughtcrime.securesms.attachments.DatabaseAttachment
++import org.thoughtcrime.securesms.components.AudioView
 +import org.thoughtcrime.securesms.components.FullScreenDialogFragment
-+import org.thoughtcrime.securesms.components.voice.VoiceNotePlaybackState
++import org.thoughtcrime.securesms.components.voice.VoiceNoteMediaControllerOwner
 +import org.thoughtcrime.securesms.database.AudioTranscript
 +import org.thoughtcrime.securesms.database.AudioTranscriptTable
 +
@@ -1219,8 +1218,8 @@ index 0000000..ee2af6e
 +          val record = AudioTranscription.loadMessage(message) ?: return@withContext null
 +          val slide = AudioTranscription.audio(record) ?: return@withContext null
 +          if ((slide.asAttachment() as DatabaseAttachment).attachmentId.id != attachment) return@withContext null
-+          val uri = slide.uri ?: return@withContext null
-+          AudioTranscriptTable.get(message, attachment)?.let { uri to it }
++          if (slide.uri == null) return@withContext null
++          AudioTranscriptTable.get(message, attachment)?.let { slide to it }
 +        }
 +      } catch (e: CancellationException) {
 +        throw e
@@ -1233,52 +1232,45 @@ index 0000000..ee2af6e
 +        return@launch
 +      }
 +
-+      val (uri, transcript) = result
++      val (slide, transcript) = result
 +      showText(view, transcript)
-+      val player = TranscriptPlayback(view, viewLifecycleOwner, uri, message, { isAdded }, controls(view))
++      val controller = (activity as? VoiceNoteMediaControllerOwner)?.voiceNoteMediaController ?: return@launch
++      val player = TranscriptPlayback(view, viewLifecycleOwner, checkNotNull(slide.uri), message, { isAdded }, fullScreen = true)
 +      playback = player
-+      if (player.available) {
-+        view.findViewById<View>(R.id.transcript_controls).visibility = View.VISIBLE
-+        player.bind(transcript.segments)
-+      }
-+    }
-+  }
++      player.bind(transcript.segments)
 +
-+  private fun controls(view: View): (VoiceNotePlaybackState) -> Unit {
-+    val toggle = view.findViewById<ImageButton>(R.id.transcript_toggle)
-+    val bar = view.findViewById<SeekBar>(R.id.transcript_seek)
-+    val elapsed = view.findViewById<TextView>(R.id.transcript_elapsed)
-+    var dragging = false
-+    var seconds = -1L
-+    var playing: Boolean? = null
-+    toggle.setOnClickListener { playback?.toggle() }
-+    bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-+      override fun onStartTrackingTouch(bar: SeekBar) { dragging = true }
-+      override fun onStopTrackingTouch(bar: SeekBar) {
-+        dragging = false
-+        playback?.seek(bar.progress.toDouble() / bar.max)
-+      }
-+      override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-+        if (fromUser && !dragging) playback?.seek(progress.toDouble() / bar.max)
-+      }
-+    })
-+    val render: (VoiceNotePlaybackState) -> Unit = { state ->
-+      if (playing != state.isPlaying) {
-+        playing = state.isPlaying
-+        toggle.setImageResource(if (state.isPlaying) CoreUiR.drawable.symbol_pause_24 else CoreUiR.drawable.symbol_play_24)
-+        toggle.contentDescription = getString(if (state.isPlaying) R.string.VoiceNotePlayerView__pause_voice_message else R.string.VoiceNotePlayerView__play_voice_message)
-+      }
-+      if (!dragging) {
-+        bar.isEnabled = state.trackDuration > 0
-+        bar.progress = if (bar.isEnabled) (bar.max * state.playheadPositionMillis / state.trackDuration).toInt() else 0
-+        if (seconds != state.playheadPositionMillis / 1000) {
-+          seconds = state.playheadPositionMillis / 1000
-+          elapsed.text = DateUtils.formatElapsedTime(seconds)
++      val audio = view.findViewById<AudioView>(R.id.audio_view)
++      audio.setTint(view.context.getColor(R.color.conversation_item_incoming_audio_foreground_tint_normal))
++      audio.setProgressAndPlayBackgroundTint(view.context.getColor(R.color.conversation_item_incoming_audio_play_pause_background_tint_normal))
++      audio.setAudio(slide, object : AudioView.Callbacks {
++        override fun onPlay(audioUri: Uri, progress: Double) {
++          controller.startSinglePlayback(audioUri, message, progress)
 +        }
-+      }
++
++        override fun onPause(audioUri: Uri) {
++          controller.pausePlayback(audioUri)
++        }
++
++        override fun onSeekTo(audioUri: Uri, progress: Double) {
++          // AudioView pauses a playing note while dragging and calls onSeekTo on release.
++          controller.startSinglePlayback(audioUri, message, progress)
++        }
++
++        override fun onUserSeek(positionMs: Long, progress: Double, commitPaused: Boolean) {
++          player.userSeek(positionMs, progress, commitPaused)
++        }
++
++        override fun onStopAndReset(audioUri: Uri) {
++          controller.stopPlaybackAndReset(audioUri)
++        }
++
++        override fun onSpeedChanged(speed: Float, isPlaying: Boolean) = Unit
++        override fun onProgressUpdated(durationMillis: Long, playheadMillis: Long) = Unit
++      }, false, false)
++      controller.voiceNotePlaybackState.observe(viewLifecycleOwner, audio.playbackStateObserver)
++      audio.visibility = View.VISIBLE
++      view.findViewById<View>(R.id.transcript_controls).visibility = View.VISIBLE
 +    }
-+    render(VoiceNotePlaybackState.NONE)
-+    return render
 +  }
 +
 +  private fun showText(view: View, transcript: AudioTranscript) {
@@ -1316,10 +1308,10 @@ index 0000000..ee2af6e
 +}
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt
 new file mode 100644
-index 0000000..23ce0ad
+index 0000000..a3e4d10
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,185 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ContextWrapper
@@ -1351,7 +1343,7 @@ index 0000000..23ce0ad
 +  private val uri: Uri,
 +  private val messageId: Long,
 +  private val canInteract: () -> Boolean,
-+  private val controls: ((VoiceNotePlaybackState) -> Unit)? = null
++  private val fullScreen: Boolean = false
 +) {
 +  private val controller = generateSequence(root.context) { (it as? ContextWrapper)?.baseContext }
 +    .filterIsInstance<VoiceNoteMediaControllerOwner>().firstOrNull()?.voiceNoteMediaController
@@ -1389,20 +1381,20 @@ index 0000000..23ce0ad
 +  }
 +
 +  fun userSeek(positionMs: Long, progress: Double, commitPaused: Boolean) {
-+    if (!bound || parts.isEmpty() || !canInteract()) return
++    if (!bound || !canInteract()) return
 +    if (commitPaused && controller?.voiceNotePlaybackState?.value?.uri == uri) {
 +      controller.seekToPosition(uri, progress)
 +    }
-+    follow(positionMs)
++    if (parts.isNotEmpty()) follow(positionMs)
 +  }
 +
 +  fun bind(segments: List<TranscriptSegment>) {
-+    if (controller == null || (controls == null && segments === parts)) return
++    if (controller == null || segments === parts) return
 +    controller.voiceNotePlaybackState.removeObserver(observer)
 +    reset()
 +    parts = segments
-+    if (controls != null && segments.isNotEmpty()) show()
-+    if (controls != null || segments.isNotEmpty()) controller.voiceNotePlaybackState.observe(owner, observer)
++    if (fullScreen && segments.isNotEmpty()) show()
++    if (segments.isNotEmpty()) controller.voiceNotePlaybackState.observe(owner, observer)
 +  }
 +
 +  fun unbind() {
@@ -1417,7 +1409,7 @@ index 0000000..23ce0ad
 +  private fun reset() {
 +    following = true
 +    live.visibility = View.GONE
-+    if (controls == null) viewport.visibility = View.GONE
++    if (!fullScreen) viewport.visibility = View.GONE
 +    plain.visibility = View.VISIBLE
 +    body.text = null
 +    ranges = emptyList()
@@ -1439,24 +1431,6 @@ index 0000000..23ce0ad
 +        controller?.playTranscriptSegment(uri, messageId, segment.startMs) ?: return
 +      }
 +    }
-+  }
-+
-+  val available: Boolean get() = controller != null
-+
-+  fun toggle() {
-+    val state = controller?.voiceNotePlaybackState?.value
-+    if (state?.uri == uri && state.isPlaying) {
-+      controller.pausePlayback(uri)
-+    } else {
-+      controller?.resumePlayback(uri, messageId)
-+    }
-+  }
-+
-+  fun seek(progress: Double) {
-+    val state = controller?.voiceNotePlaybackState?.value ?: return
-+    if (state.uri != uri || state.trackDuration <= 0) return
-+    controller.seekToPosition(uri, progress)
-+    if (parts.isNotEmpty()) follow((progress * state.trackDuration).toLong())
 +  }
 +
 +  private fun show() {
@@ -1481,10 +1455,9 @@ index 0000000..23ce0ad
 +  private fun update(state: VoiceNotePlaybackState) {
 +    val clip = state.clipType as? VoiceNotePlaybackState.ClipType.Message
 +    if (state.uri != uri || clip?.messageId != messageId || state.isAutoReset || !canInteract()) {
-+      if (controls == null) {
++      if (!fullScreen) {
 +        if (ranges.isNotEmpty()) reset()
-+      } else if (focused >= 0 || parts.isEmpty()) {
-+        controls.invoke(VoiceNotePlaybackState.NONE)
++      } else if (focused >= 0) {
 +        (body.text as? Spannable)?.removeSpan(bold)
 +        current = -1
 +        focused = -1
@@ -1494,8 +1467,7 @@ index 0000000..23ce0ad
 +      }
 +      return
 +    }
-+    controls?.invoke(state)
-+    if (parts.isNotEmpty()) display(state.playheadPositionMillis)
++    display(state.playheadPositionMillis)
 +  }
 +
 +  private fun display(position: Long) {
@@ -2033,12 +2005,14 @@ index 0000000..0d981e7
 +</LinearLayout>
 diff --git a/app/src/main/res/layout/transcript_details_fragment.xml b/app/src/main/res/layout/transcript_details_fragment.xml
 new file mode 100644
-index 0000000..fafd8cb
+index 0000000..51273ce
 --- /dev/null
 +++ b/app/src/main/res/layout/transcript_details_fragment.xml
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,78 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:tools="http://schemas.android.com/tools"
++    tools:viewBindingIgnore="true"
 +    android:layout_width="match_parent"
 +    android:layout_height="match_parent"
 +    android:orientation="vertical">
@@ -2092,24 +2066,12 @@ index 0000000..fafd8cb
 +        android:padding="12dp"
 +        android:visibility="gone">
 +
-+        <ImageButton
-+            android:id="@+id/transcript_toggle"
-+            android:layout_width="48dp"
-+            android:layout_height="48dp"
-+            android:background="?attr/selectableItemBackgroundBorderless"
-+            android:tint="?android:attr/textColorPrimary" />
-+
-+        <TextView
-+            android:id="@+id/transcript_elapsed"
-+            android:layout_width="wrap_content"
-+            android:layout_height="wrap_content" />
-+
-+        <SeekBar
-+            android:id="@+id/transcript_seek"
++        <include
++            layout="@layout/conversation_item_received_audio"
 +            android:layout_width="0dp"
-+            android:layout_height="48dp"
++            android:layout_height="wrap_content"
 +            android:layout_weight="1"
-+            android:max="10000" />
++            android:visibility="visible" />
 +
 +        <TextView
 +            android:id="@+id/transcript_live"
