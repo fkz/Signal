@@ -1,0 +1,93 @@
+{
+  description = "Signal Teilen for Android (ARM64)";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+      pkgs = import nixpkgs {
+        inherit system;
+        config = { allowUnfree = true; android_sdk.accept_license = true; };
+      };
+      sdk = (pkgs.androidenv.composeAndroidPackages {
+        platformVersions = [ "37.0" ];
+        buildToolsVersions = [ "36.0.0" ];
+        includeNDK = true;
+        ndkVersions = [ "28.0.13004108" ];
+        includeEmulator = false;
+      }).androidsdk;
+      pin = pkgs.lib.splitString "\n" (builtins.readFile ./upstream.lock);
+      tag = builtins.head pin;
+      source = pkgs.fetchgit {
+        url = "https://github.com/signalapp/Signal-Android.git";
+        inherit tag;
+        leaveDotGit = true;
+        fetchSubmodules = false;
+        hash = "sha256-5Lc9dmfxoj8ANrmkodK74achKg8Zu4n89Xzsvd3P/a4=";
+      };
+      distribution = pkgs.fetchurl {
+        url = "https://services.gradle.org/distributions/gradle-9.6.0-all.zip";
+        sha256 = "87a2216cc1f9122192d4e0fe905ffdf1b4c72cff797e9f733b174e157cadd396";
+      };
+      gradleZip = pkgs.linkFarm "gradle-dist" { "gradle-9.6.0-all.zip" = distribution; };
+      scripts = builtins.path {
+        path = ./scripts;
+        name = "scripts";
+        filter = path: type: builtins.elem (baseNameOf path) [ "build.sh" "prepare.sh" ];
+      };
+      build = attrs: pkgs.runCommand attrs.name ({
+        nativeBuildInputs = with pkgs; [ git jdk21_headless python3 ];
+        JAVA_HOME = pkgs.jdk21_headless;
+        GIT_PAGER = "cat";
+        ANDROID_HOME = "${sdk}/libexec/android-sdk";
+        SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+      } // attrs) ''
+        export HOME="$TMPDIR/home" GRADLE_USER_HOME="$TMPDIR/gradle"
+        mkdir -p "$HOME" "$GRADLE_USER_HOME"
+        cp -r ${scripts} scripts
+        cp -r ${./patches} patches
+        cp ${./upstream.lock} upstream.lock
+        cp -r ${source} work
+        chmod -R u+w work
+        git -C work read-tree HEAD
+        git -C work update-index --refresh
+        bash scripts/prepare.sh --existing
+        cp -r ${./tests} tests
+        python3 tests/test_audio_transcript.py
+        substituteInPlace work/gradle/wrapper/gradle-wrapper.properties \
+          --replace-fail 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.6.0-all.zip' 'distributionUrl=file://${gradleZip}/gradle-9.6.0-all.zip'
+        echo "android.aapt2FromMavenOverride=$ANDROID_HOME/build-tools/36.0.0/aapt2" >> work/gradle.properties
+        ${attrs.setup}
+        bash scripts/build.sh
+        ${attrs.install}
+      '';
+      deps = build {
+        name = "signal-maven-${tag}";
+        outputHashMode = "recursive";
+        outputHash = "sha256-edblxkyggxWUoUZ6UjNiq3rhdwpykY0a7qObUUysc5E=";
+        setup = "";
+        install = ''
+          mkdir -p "$out"
+          cd "$GRADLE_USER_HOME/caches/modules-2/files-2.1"
+          for file in */*/*/*/*; do
+            IFS=/ read -r group artifact version hash filename <<< "$file"
+            install -Dm644 "$file" "$out/''${group//.//}/$artifact/$version/$filename"
+          done
+        '';
+      };
+    in {
+      packages.${system} = {
+        inherit deps;
+        default = build {
+          name = "signal-teilen-${tag}-${builtins.elemAt pin 2}";
+          setup = ''
+            export MAVEN_REPO="$TMPDIR/maven"
+            cp -rs ${deps} "$MAVEN_REPO"
+            chmod -R u+w "$MAVEN_REPO"
+            python3 ${./scripts/maven-aliases.py} "$MAVEN_REPO"
+            cp ${./offline.gradle} "$GRADLE_USER_HOME/init.gradle"
+          '';
+          install = "mv out $out";
+        };
+      };
+    };
+}

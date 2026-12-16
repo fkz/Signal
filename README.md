@@ -63,7 +63,31 @@ Open [Signal Teilen ARM64](https://github.com/fkz/Signal/actions/workflows/build
 
 Only a manual run on `main` with signing enabled starts the signing job. It runs on a fresh runner without running Gradle. It checks out publication tools only after signing the APK. It checks the APK digest, application ID and alignment before signing, then verifies the signing certificate fingerprint. After signing, the workflow publishes the APK and a signed F-Droid index to GitHub Pages. It does not create GitHub Releases.
 
-## Build locally
+## Build locally with Nix
+
+On x86_64 Linux with flakes enabled, run
+
+```bash
+nix build
+```
+
+The flake enables the Android SDK license for this build and supplies JDK 21,
+the SDK and the NDK. It applies the patches, runs the transcript tests and
+checks the release APK. Find the unsigned ARM64 APK at `result/unsigned.apk`
+alongside `badging.txt` and `manifest.txt`. Sign it separately before installing.
+
+If Nix reports `unknown object format 'sha256'`, run `scripts/nix-build.sh`.
+It copies the build inputs into a temporary directory and runs the same flake
+without Git discovery. Avoid `nix build path:.` in a working checkout because
+that can copy ignored files, including private keys, into the Nix store.
+
+The first build runs Gradle twice. The network-enabled step collects a
+hash-pinned Maven repository. The APK step uses that repository offline.
+After an upstream update, refresh the source hash in `flake.nix`, check the
+Gradle URL and checksum against the wrapper patch, then refresh the Maven
+hash with `nix build .#deps` and verify the full build.
+
+## Build locally with an existing Android SDK
 
 On Linux, install Bash, Git, JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0 and NDK 28.0.13004108. Set `ANDROID_HOME` to the SDK directory. Allow several gigabytes of RAM and free disk space.
 
