@@ -12,3 +12,6 @@
 # Machine-specific update helpers and configuration
 /.local/
 __pycache__/
+
+/result
+/result-*

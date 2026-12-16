@@ -71,6 +71,9 @@ The [UI patch](patches/0004-internal-details-and-labs.patch) leaves Android debu
 
 ## Build with GitHub Actions
 
+Fresh builds use the same Nix flake as local builds through `scripts/nix-build.sh`.
+Reusing a verified artifact skips Nix entirely. Signing runs on a separate runner.
+
 Open [Signal Teilen ARM64](https://github.com/fkz/Signal/actions/workflows/build.yml), select **Run workflow** and choose `main`.
 
 - **Unsigned build** — Leave signing unchecked. Pull requests targeting `main` also run unsigned builds. Download **unsigned-arm64** from **Artifacts** and extract `unsigned.apk`. Sign it before installing.
@@ -79,7 +82,42 @@ Open [Signal Teilen ARM64](https://github.com/fkz/Signal/actions/workflows/build
 
 Every successful push build on `main` requests approval for signing and publication. Manual runs on `main` request approval only when signing is enabled. Reject the deployment to keep a build unsigned. The signing job requires approval in the **signing** environment. It runs on a fresh runner without running Gradle. It checks out publication tools only after signing the APK. It checks the APK digest, application ID and alignment before signing, then verifies the signing certificate fingerprint. After signing, the workflow publishes the APK and a signed F-Droid index to GitHub Pages. It does not create GitHub Releases.
 
-## Build locally
+## Build locally with Nix
+
+On x86_64 Linux with flakes enabled, run
+
+```bash
+nix build
+```
+
+The flake enables the Android SDK license for this build and supplies JDK 21,
+the SDK and the NDK. It applies the patches, runs the transcript tests and
+checks the release APK. Find the unsigned ARM64 APK at `result/unsigned.apk`
+alongside `badging.txt` and `manifest.txt`. Sign it separately before installing.
+
+If Nix reports `unknown object format 'sha256'`, run `scripts/nix-build.sh`.
+It copies the build inputs into a temporary directory and runs the same flake
+without Git discovery. Avoid `nix build path:.` in a working checkout because
+that can copy ignored files, including private keys, into the Nix store.
+
+The flake offers the public [signal cache](https://app.cachix.org/cache/signal).
+Accept its settings if you trust the cache and your Nix daemon permits it.
+CI reads from the cache on fresh builds. To populate it, set the repository
+secret `CACHIX_AUTH_TOKEN` to a write token scoped to `signal`. On pushes to
+`main`, Cachix automatically uploads Nix build outputs as they finish.
+This can include the unsigned APK and Android SDK components. Check
+[Android SDK redistribution terms](https://developer.android.com/studio)
+before publishing these outputs. Pull requests and manual builds only read
+from the cache. Signing runs separately without Cachix.
+
+On a cold cache the first build runs Gradle twice. The network-enabled step collects a
+hash-pinned Maven repository. The APK step uses that repository offline.
+After an upstream update, set line four of `upstream.lock` to the SRI zero hash,
+run `scripts/nix-build.sh --source --no-link` and record the reported hash after verifying the commit.
+Check the
+hash with `nix build .#deps` and verify the full build.
+
+## Build locally with an existing Android SDK
 
 On Linux, install Bash, Git, JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0 and NDK 28.0.13004108. Set `ANDROID_HOME` to the SDK directory. Allow several gigabytes of RAM and free disk space.
 
@@ -151,7 +189,7 @@ The [Codex update skill](.agents/skills/signal-update/SKILL.md) checks stable re
 python3 .agents/skills/signal-update/scripts/check.py upstream.lock
 ```
 
-[upstream.lock](upstream.lock) records the release tag, full upstream commit ID and fork revision (1–99), one per line. The first build used [v8.39.2](https://github.com/signalapp/Signal-Android/releases/tag/v8.39.2) at [a012ce59](https://github.com/signalapp/Signal-Android/commit/a012ce59ad3838d4fa90c0e899cf4c59774abb6f). Resolve annotated tags in the upstream checkout with `git rev-parse 'v8.39.2^{commit}'`.
+[upstream.lock](upstream.lock) records the release tag, full upstream commit ID, fork revision (1–99) and Nix source hash (SHA-256 in SRI format, including the original commit object, excluding Git packfiles), one per line. The first build used [v8.39.2](https://github.com/signalapp/Signal-Android/releases/tag/v8.39.2) at [a012ce59](https://github.com/signalapp/Signal-Android/commit/a012ce59ad3838d4fa90c0e899cf4c59774abb6f). Resolve annotated tags in the upstream checkout with `git rev-parse 'v8.39.2^{commit}'`.
 
 1. Increment the revision for changes on the same base. Reset it to 1 on a new base only if the Android version code increases. The formula is `canonicalVersionCode × 100 + revision`.
 2. Run `scripts/prepare.sh` to apply patches in filename order. A moved tag, version mismatch or patch conflict stops the build. Refresh patches in a clean checkout. If Gradle changes, update the checksum patch using the official SHA-256 digest for that distribution.
