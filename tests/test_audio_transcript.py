@@ -47,6 +47,15 @@ class TranscriptTest(unittest.TestCase):
         self.save("new")
         self.assertEqual(self.db.execute("SELECT transcript FROM fkz_audio_transcript").fetchall(), [("new",)])
 
+    def test_delete_transcript_only(self):
+        where = re.search(r'delete\(TABLE_NAME, "([^"]+)"', TABLE).group(1)
+        sql = "DELETE FROM fkz_audio_transcript WHERE " + where
+        self.assertEqual(self.db.execute(sql, (1, 3)).rowcount, 0)
+        self.assertEqual(self.db.execute(sql, (1, 2)).rowcount, 1)
+        self.assertEqual(self.db.execute("SELECT data_file FROM attachment WHERE message_id=1").fetchone(), ("audio",))
+        self.assertEqual(self.db.execute("SELECT _id FROM message").fetchone(), (1,))
+        self.save("again")
+
     def test_delete_message(self):
         self.db.execute("DELETE FROM message")
         self.assertIsNone(self.db.execute("SELECT 1 FROM fkz_audio_transcript").fetchone())
