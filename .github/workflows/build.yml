@@ -30,6 +30,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: scripts/prepare.sh
+      - name: Test audio transcript storage
+        run: python3 tests/test_audio_transcript.py
       - name: Install Android SDK packages
         run: >-
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.0.13004108'

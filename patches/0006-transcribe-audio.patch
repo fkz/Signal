@@ -180,14 +180,12 @@ index 94cfd26..ec78caa 100644
    }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
 new file mode 100644
-index 0000000..5bfd0f3
+index 0000000..deba1ce
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,216 @@
 +package org.thoughtcrime.securesms.conversation
 +
-+import android.content.ClipData
-+import android.content.ClipboardManager
 +import android.content.ComponentName
 +import android.content.Intent
 +import android.content.res.ColorStateList
@@ -204,6 +202,7 @@ index 0000000..5bfd0f3
 +import kotlinx.coroutines.TimeoutCancellationException
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withContext
++import org.signal.core.util.Util
 +import org.thoughtcrime.securesms.R
 +import org.thoughtcrime.securesms.attachments.DatabaseAttachment
 +import org.thoughtcrime.securesms.database.AttachmentTable
@@ -319,8 +318,7 @@ index 0000000..5bfd0f3
 +      .setTitle(R.string.audio_transcribe_details)
 +      .setMessage(message)
 +      .setNeutralButton(android.R.string.copy) { _, _ ->
-+        val clipboard = context.getSystemService(ClipboardManager::class.java)
-+        clipboard?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.audio_transcribe_details), transcript.text))
++        Util.copyToClipboard(context, transcript.text)
 +      }
 +      .setPositiveButton(android.R.string.ok, null)
 +      .show()
@@ -492,10 +490,10 @@ index 7aa2039..37f7327 100644
    }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt
 new file mode 100644
-index 0000000..5b02f79
+index 0000000..af7d069
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,176 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ComponentName
@@ -524,6 +522,7 @@ index 0000000..5b02f79
 +/** File arm of https://github.com/23rd/Scrib/blob/master/CONTRACT.md (v5). */
 +internal object OpenTranscribeClient {
 +  const val ACTION = "org.opentranscribe.api.ITranscriptionService"
++  private const val SETUP_MS = 15_000L
 +  private const val IDLE_MS = 120_000L
 +
 +  class ModelUnavailable : Exception()
@@ -607,8 +606,10 @@ index 0000000..5b02f79
 +
 +    try {
 +      check(context.bindService(Intent(ACTION).setComponent(provider), connection, Context.BIND_AUTO_CREATE))
-+      val service = ITranscriptionService.Stub.asInterface(withTimeout(15_000L) { connected.await() })
-+      val capabilities = service.capabilities ?: throw RemoteException()
++      val service = ITranscriptionService.Stub.asInterface(withTimeout(SETUP_MS) { connected.await() })
++      val capabilities = withTimeout(SETUP_MS) {
++        TranscriptionRpc.await { service.capabilities }
++      } ?: throw RemoteException()
 +      if (capabilities.contractVersion < 1) throw RemoteException()
 +
 +      val supported = capabilities.supportedLanguages.orEmpty().filterNotNull().filter { it.isNotBlank() }
@@ -625,7 +626,13 @@ index 0000000..5b02f79
 +      checkNotNull(context.contentResolver.openFileDescriptor(publicUri, "r")).use { audio ->
 +        var session: ITranscriptionSession? = null
 +        try {
-+          session = service.transcribe(audio, request, callback)
++          // Assign inside the deadline so the finally block owns even a session
++          // delivered just as the timeout fires. Cancel undelivered sessions too.
++          withTimeout(IDLE_MS) {
++            session = TranscriptionRpc.await(onDiscard = { late -> runCatching { late?.cancel() } }) {
++              audio.dup().use { descriptor -> service.transcribe(descriptor, request, callback) }
++            }
++          }
 +          var update = withTimeout(IDLE_MS) { updates.receive() }
 +          while (!update.finished) {
 +            val previewText = update.text
@@ -657,6 +664,7 @@ index 0000000..5b02f79
 +        }
 +      }
 +    } finally {
++      synchronized(lock) { finished = true }
 +      updates.cancel()
 +      runCatching { context.unbindService(connection) }
 +    }
@@ -689,6 +697,44 @@ index 66db8bf..0e8e14f 100644
        if (shareableSlide(conversationMessage.messageRecord) != null) {
          add(CoreUiR.drawable.symbol_share_android_24, R.string.MediaPreviewFragment_share, ReactionAction.SHARE)
        }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt
+new file mode 100644
+index 0000000..c99474e
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt
+@@ -0,0 +1,32 @@
++package org.thoughtcrime.securesms.conversation
++
++import kotlinx.coroutines.suspendCancellableCoroutine
++import java.util.concurrent.SynchronousQueue
++import java.util.concurrent.ThreadPoolExecutor
++import java.util.concurrent.TimeUnit
++import kotlin.coroutines.resumeWithException
++
++/**
++ * Synchronous Binder calls cannot be interrupted by cancelling their coroutine.
++ * Suspend the caller instead, with no queue of stale requests and a hard limit on
++ * how many stuck provider calls can occupy threads. The caller sets its deadline.
++ */
++internal object TranscriptionRpc {
++  private val workers = ThreadPoolExecutor(0, 4, 30, TimeUnit.SECONDS, SynchronousQueue()) { task ->
++    Thread(task, "OpenTranscribe-RPC").apply { isDaemon = true }
++  }
++
++  suspend fun <T> await(onDiscard: (T) -> Unit = {}, call: () -> T): T =
++    suspendCancellableCoroutine { continuation ->
++      workers.execute {
++        if (!continuation.isActive) return@execute
++        val result = try {
++          call()
++        } catch (e: Exception) {
++          continuation.resumeWithException(e)
++          return@execute
++        }
++        continuation.resume(result) { _, discarded, _ -> onDiscard(discarded) }
++      }
++    }
++}
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt
 index ee7996c..0e0c084 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt
@@ -980,3 +1026,60 @@ index 0000000..bf9b3e0
 +    <string name="audio_transcribe_engine">Engine · %1$s</string>
 +    <string name="audio_transcribe_model_name">Model · %1$s</string>
 +</resources>
+diff --git a/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptionRpcTest.kt b/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptionRpcTest.kt
+new file mode 100644
+index 0000000..55bfd21
+--- /dev/null
++++ b/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptionRpcTest.kt
+@@ -0,0 +1,51 @@
++package org.thoughtcrime.securesms.conversation
++
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.TimeoutCancellationException
++import kotlinx.coroutines.async
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withTimeout
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++
++class TranscriptionRpcTest {
++  @Test
++  fun deliversSuccessfulCalls() = runBlocking {
++    val result = withTimeout(5000) { TranscriptionRpc.await { "ready" } }
++    assertEquals("ready", result)
++  }
++
++  @Test(expected = IllegalStateException::class)
++  fun propagatesProviderFailure() {
++    runBlocking { TranscriptionRpc.await<Unit> { error("provider failed") } }
++  }
++
++  @Test
++  fun timeoutReleasesCallerAndDiscardsLateSession() = runBlocking {
++    val release = CountDownLatch(1)
++    val started = CompletableDeferred<Unit>()
++    val discarded = CompletableDeferred<String>()
++    try {
++      val request = async {
++        withTimeout(500) {
++          TranscriptionRpc.await<String>(onDiscard = { discarded.complete(it) }) {
++            started.complete(Unit)
++            check(release.await(10, TimeUnit.SECONDS))
++            "late session"
++          }
++        }
++      }
++      withTimeout(3000) { started.await() }
++      val failure = runCatching { request.await() }.exceptionOrNull()
++      assertTrue(failure is TimeoutCancellationException)
++      assertEquals(1L, release.count)
++      release.countDown()
++      assertEquals("late session", withTimeout(3000) { discarded.await() })
++    } finally {
++      release.countDown()
++    }
++  }
++}
