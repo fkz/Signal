@@ -1098,15 +1098,16 @@ index 66db8bf..0e8e14f 100644
        }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt
 new file mode 100644
-index 0000000..6e99fcd
+index 0000000..bb9a092
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,138 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ContextWrapper
 +import android.graphics.Typeface
 +import android.net.Uri
++import android.text.Selection
 +import android.text.Spannable
 +import android.text.SpannableStringBuilder
 +import android.text.Spanned
@@ -1178,7 +1179,10 @@ index 0000000..6e99fcd
 +      }
 +
 +      override fun onClick(widget: View) {
++        // LinkMovementMethod otherwise leaves a stale selection as playback advances.
++        ((widget as? TextView)?.text as? Spannable)?.let { Selection.removeSelection(it) }
 +        if (!bound || !canInteract()) return
++        focused = -1
 +        controller?.playTranscriptSegment(uri, messageId, segment.startMs) ?: return
 +        onJump()
 +      }
