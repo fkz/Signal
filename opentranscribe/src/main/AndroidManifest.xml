@@ -1,7 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <queries>
-        <intent>
-            <action android:name="org.opentranscribe.action.TRANSCRIPTION_SERVICE" />
-        </intent>
-    </queries>
-</manifest>
