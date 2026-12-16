@@ -4,7 +4,8 @@ def version(tag):
         raise ValueError(tag)
     return tuple(map(int, tag[1:].split('.')))
 def check(lock, release):
-    old,commit,rev=lock.splitlines()
+    old,commit,rev,source_hash=lock.splitlines()
+    if not re.fullmatch(r'sha256-[A-Za-z0-9+/]{43}=',source_hash): raise ValueError('invalid source hash')
     if not re.fullmatch('[a-f0-9]{40}',commit) or not 1<=int(rev)<=99: raise ValueError('invalid lock')
     if release['draft'] or release['prerelease'] or not release['published_at']: raise ValueError('unreleased')
     tag=release['tag_name']

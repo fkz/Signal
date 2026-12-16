@@ -59,22 +59,32 @@ jobs:
         if: ${{ !inputs.unsigned_run_id && !inputs.unsigned_apk_sha256 }}
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Free space for the Nix SDK and Gradle on the hosted runner
+        if: ${{ !inputs.unsigned_run_id && !inputs.unsigned_apk_sha256 }}
+        run: sudo rm -rf /usr/local/lib/android/sdk
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        if: ${{ !inputs.unsigned_run_id && !inputs.unsigned_apk_sha256 }}
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         if: ${{ !inputs.unsigned_run_id && !inputs.unsigned_apk_sha256 }}
         with:
-          distribution: temurin
-          java-version: '21'
-      - run: scripts/prepare.sh
+          name: signal
+          skipPush: true
+      - name: Build and verify the unsigned ARM64 APK with Nix
         if: ${{ !inputs.unsigned_run_id && !inputs.unsigned_apk_sha256 }}
-      - name: Test audio transcript storage
-        if: ${{ !inputs.unsigned_run_id && !inputs.unsigned_apk_sha256 }}
-        run: python3 tests/test_audio_transcript.py
-      - name: Install Android SDK packages
-        if: ${{ !inputs.unsigned_run_id && !inputs.unsigned_apk_sha256 }}
-        run: >-
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.0.13004108'
-      - run: scripts/build.sh
-        if: ${{ !inputs.unsigned_run_id && !inputs.unsigned_apk_sha256 }}
+        run: |
+          scripts/nix-build.sh -L
+          install -Dm644 result/unsigned.apk out/unsigned.apk
+      - name: Cache only the pinned Maven repository on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          if [[ -n "$CACHIX_AUTH_TOKEN" ]]; then
+            deps=$(scripts/nix-build.sh --deps --no-link --print-out-paths)
+            cachix push signal "$deps"
+          else
+            echo "CACHIX_AUTH_TOKEN is unset. Using read-only mode."
+          fi
       - id: digest
         run: echo "sha=$(sha256sum out/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,0 +1,13 @@
+// Use the same pinned Maven repository for plugins, build-logic and the app.
+gradle.startParameter.offline = true
+def mirror = new File(System.getenv('MAVEN_REPO')).toURI()
+settingsEvaluated { settings ->
+    [settings.pluginManagement.repositories,
+     settings.dependencyResolutionManagement.repositories].each { repos ->
+        repos.clear()
+        repos.maven { url = mirror }
+    }
+}
+beforeProject { project ->
+    project.buildscript.repositories.maven { url = mirror }
+}
