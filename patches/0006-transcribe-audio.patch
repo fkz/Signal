@@ -166,10 +166,10 @@ index 0000000..99166ba
 +}
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
 new file mode 100644
-index 0000000..3971f5f
+index 0000000..ba30a67
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,167 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ComponentName
@@ -193,12 +193,15 @@ index 0000000..3971f5f
 +import org.thoughtcrime.securesms.database.model.MessageRecord
 +import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 +import org.thoughtcrime.securesms.mms.AudioSlide
++import org.thoughtcrime.securesms.database.model.databaseprotos.FkzAudioTranscript
++import java.text.DateFormat
++import java.util.Date
 +import java.util.WeakHashMap
 +
 +/** Main-thread presentation. A recycled row must never receive another message's text. */
 +object AudioTranscription {
 +  private data class Key(val message: Long, val sent: Long, val attachment: Long)
-+  private data class Row(val key: Key, val saved: String?)
++  private data class Row(val key: Key, val saved: FkzAudioTranscript?)
 +  private val rows = WeakHashMap<View, Row>()
 +  private val pending = mutableMapOf<Key, String>()
 +
@@ -216,7 +219,7 @@ index 0000000..3971f5f
 +  @JvmStatic
 +  fun bind(view: View, record: MessageRecord, colors: ColorStateList) {
 +    val key = key(record, audio(record) ?: return)
-+    val saved = record.messageExtras?.fkzAudioTranscript?.takeIf { it.attachmentId == key.attachment }?.text
++    val saved = record.messageExtras?.fkzAudioTranscript?.takeIf { it.attachmentId == key.attachment }
 +    val row = Row(key, saved)
 +    rows[view] = row
 +    view.findViewById<TextView>(R.id.transcript_text).setTextColor(colors)
@@ -228,17 +231,46 @@ index 0000000..3971f5f
 +    rows.remove(view)
 +    view.visibility = View.GONE
 +    view.findViewById<TextView>(R.id.transcript_text).text = null
++    view.findViewById<View>(R.id.transcript_details).setOnClickListener(null)
 +  }
 +
 +  private fun render(view: View, row: Row) {
 +    val preview = pending[row.key]
-+    val text = preview ?: row.saved
++    val text = preview ?: row.saved?.text
 +    view.visibility = if (text == null) View.GONE else View.VISIBLE
 +    view.findViewById<View>(R.id.transcript_progress).visibility = if (preview != null) View.VISIBLE else View.GONE
-+    view.findViewById<TextView>(R.id.transcript_text).text = text
++    val body = view.findViewById<TextView>(R.id.transcript_text)
++    body.text = text
++    val details = view.findViewById<TextView>(R.id.transcript_details)
++    details.setTextColor(body.textColors)
++    val transcript = row.saved
++    details.visibility = if (preview == null && transcript != null) View.VISIBLE else View.GONE
++    details.setOnClickListener { if (transcript != null) showDetails(view, transcript) }
 +  }
 +
-+  private fun refresh(key: Key, result: String? = null) {
++  private fun showDetails(view: View, transcript: FkzAudioTranscript) {
++    val context = view.context
++    val unknown = context.getString(R.string.audio_transcribe_unknown)
++    fun time(ms: Long) = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
++    val message = buildString {
++      appendLine("${transcript.providerLabel} ${transcript.providerVersion}")
++      appendLine(transcript.providerPackage)
++      appendLine(DateFormat.getDateTimeInstance().format(Date(transcript.completedAtMs)))
++      appendLine("Open Transcribe v${transcript.contractVersion}")
++      appendLine("Engine · ${transcript.engineId.ifBlank { unknown }} ${transcript.engineVersion}")
++      append(context.getString(R.string.audio_transcribe_model_name, transcript.modelName ?: unknown))
++      for (segment in transcript.segments) {
++        append("\n\n${time(segment.startMs)} – ${time(segment.endMs)}\n${segment.text}")
++      }
++    }
++    MaterialAlertDialogBuilder(context)
++      .setTitle(R.string.audio_transcribe_details)
++      .setMessage(message)
++      .setPositiveButton(android.R.string.ok, null)
++      .show()
++  }
++
++  private fun refresh(key: Key, result: FkzAudioTranscript? = null) {
 +    for ((view, row) in rows.entries.toList()) {
 +      if (row.key == key) {
 +        val updated = if (result == null) row else Row(key, result)
@@ -276,21 +308,21 @@ index 0000000..3971f5f
 +          if (key in pending) return@launch
 +          pending[key] = context.getString(R.string.audio_transcribe_pending)
 +          refresh(key)
-+          var result: String? = null
++          var result: FkzAudioTranscript? = null
 +          try {
-+            val text = OpenTranscribeClient.transcribe(context.applicationContext, component, checkNotNull(slide.uri), slide.contentType) {
++            val transcript = OpenTranscribeClient.transcribe(context.applicationContext, component, key.attachment, checkNotNull(slide.uri), slide.contentType) {
 +              if (it.isNotBlank()) {
 +                pending[key] = it
 +                refresh(key)
 +              }
 +            }
-+            if (text.isBlank()) {
++            if (transcript.text.isBlank()) {
 +              Toast.makeText(context, R.string.audio_transcribe_empty, Toast.LENGTH_LONG).show()
 +            } else {
 +              val saved = withContext(Dispatchers.IO) {
-+                SignalDatabase.messages.saveAudioTranscript(key.message, key.sent, key.attachment, text)
++                SignalDatabase.messages.saveAudioTranscript(key.message, key.sent, transcript)
 +              }
-+              if (saved) result = text
++              if (saved) result = transcript
 +            }
 +          } catch (e: Exception) {
 +            if (e is CancellationException && e !is TimeoutCancellationException) throw e
@@ -347,10 +379,10 @@ index 7aa2039..b2eeec1 100644
        if (documentViewStub.resolved()) documentViewStub.get().setVisibility(View.GONE);
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt
 new file mode 100644
-index 0000000..64580b9
+index 0000000..c53a361
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,137 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ComponentName
@@ -371,6 +403,8 @@ index 0000000..64580b9
 +import org.opentranscribe.api.ITranscriptionSession
 +import org.opentranscribe.api.TranscriptionError
 +import org.opentranscribe.api.TranscriptionRequest
++import org.thoughtcrime.securesms.database.model.databaseprotos.FkzAudioTranscript
++import org.thoughtcrime.securesms.database.model.databaseprotos.FkzTranscriptSegment
 +import org.thoughtcrime.securesms.mms.PartAuthority
 +
 +/** File arm of https://github.com/23rd/Scrib/blob/master/CONTRACT.md (v3). */
@@ -385,10 +419,11 @@ index 0000000..64580b9
 +  suspend fun transcribe(
 +    context: Context,
 +    provider: ComponentName,
++    attachmentId: Long,
 +    uri: Uri,
 +    mimeType: String,
 +    preview: (String) -> Unit
-+  ): String = withContext(Dispatchers.IO) {
++  ): FkzAudioTranscript = withContext(Dispatchers.IO) {
 +    val connected = CompletableDeferred<IBinder>()
 +    // Progress is cumulative. Only the most recent preview is needed.
 +    val updates = Channel<Update>(Channel.CONFLATED)
@@ -406,13 +441,23 @@ index 0000000..64580b9
 +      override fun onNullBinding(name: ComponentName) = onServiceDisconnected(name)
 +    }
 +
++    // Segment calls precede the terminal result on the same one-way Binder.
++    // Avoid conflating them with the replaceable progress events.
++    val segments = mutableListOf<FkzTranscriptSegment>()
++    var segmentChars = 0
 +    val callback = object : ITranscriptionCallback.Stub() {
 +      override fun onTranscriptionProgress(text: String?) {
 +        updates.trySend(Update(text.orEmpty(), false))
 +      }
 +
 +      override fun onTranscriptionSegment(startMs: Long, endMs: Long, text: String?) {
-+        // The terminal result already includes every segment.
++        if (startMs < 0 || endMs < startMs || text.isNullOrBlank()) return
++        if (segments.size >= 4096 || segmentChars + text.length > 128000) {
++          updates.close(IllegalArgumentException("Too much segment data"))
++          return
++        }
++        segments.add(FkzTranscriptSegment(startMs = startMs, endMs = endMs, text = text))
++        segmentChars += text.length
 +      }
 +
 +      override fun onTranscriptionResult(text: String?) {
@@ -436,6 +481,9 @@ index 0000000..64580b9
 +        this.mimeType = mimeType.substringBefore(';')
 +        languageHint = capabilities.supportedLanguages?.singleOrNull()
 +      }
++      val pm = context.packageManager
++      val info = pm.getPackageInfo(provider.packageName, 0)
++      val label = pm.getApplicationLabel(pm.getApplicationInfo(provider.packageName, 0)).toString()
 +      val publicUri = PartAuthority.getAttachmentPublicUri(uri)
 +      checkNotNull(context.contentResolver.openFileDescriptor(publicUri, "r")).use { audio ->
 +        var session: ITranscriptionSession? = null
@@ -447,7 +495,21 @@ index 0000000..64580b9
 +            update = withTimeout(IDLE_MS) { updates.receive() }
 +          }
 +          session = null
-+          update.text
++          require(update.text.length <= 128000)
++          FkzAudioTranscript(
++            attachmentId = attachmentId,
++            text = update.text,
++            providerPackage = provider.packageName,
++            providerService = provider.className,
++            providerLabel = label.take(128),
++            providerVersion = info.versionName.orEmpty().take(128),
++            completedAtMs = System.currentTimeMillis(),
++            contractVersion = capabilities.contractVersion,
++            engineId = capabilities.engineId.orEmpty().take(256),
++            engineVersion = capabilities.engineVersion.orEmpty().take(256),
++            languageHint = request.languageHint.orEmpty().take(64),
++            segments = segments.toList()
++          )
 +        } finally {
 +          runCatching { session?.cancel() }
 +        }
@@ -542,7 +604,7 @@ index 153c857..3e78e2b 100644
              .where("$ID = ?", id.id)
              .run()
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/MessageTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/MessageTable.kt
-index 268d17a..2513e6b 100644
+index 268d17a..ef1b887 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/database/MessageTable.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/database/MessageTable.kt
 @@ -122,6 +122,7 @@ import org.thoughtcrime.securesms.database.model.databaseprotos.GV2UpdateDescrip
@@ -553,14 +615,14 @@ index 268d17a..2513e6b 100644
  import org.thoughtcrime.securesms.database.model.databaseprotos.MessageExtras
  import org.thoughtcrime.securesms.database.model.databaseprotos.PinnedMessage
  import org.thoughtcrime.securesms.database.model.databaseprotos.PollTerminate
-@@ -2251,6 +2252,49 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
+@@ -2251,6 +2252,48 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
      }
    }
  
 +  /** Local only. Recheck ownership after the external service returns, including remote deletes. */
-+  fun saveAudioTranscript(messageId: Long, sent: Long, attachmentId: Long, text: String): Boolean {
++  fun saveAudioTranscript(messageId: Long, sent: Long, transcript: FkzAudioTranscript): Boolean {
 +    val saved = writableDatabase.withinTransaction { db ->
-+      val attachment = attachments.getAttachment(AttachmentId(attachmentId))
++      val attachment = attachments.getAttachment(AttachmentId(transcript.attachmentId))
 +      if (attachment == null || attachment.mmsId != messageId || !attachment.hasData) return@withinTransaction false
 +
 +      val extras = db.select(MESSAGE_EXTRAS)
@@ -571,7 +633,6 @@ index 268d17a..2513e6b 100644
 +          if (!cursor.moveToFirst()) return@withinTransaction false
 +          cursor.requireBlob(MESSAGE_EXTRAS)?.let { MessageExtras.ADAPTER.decode(it) } ?: MessageExtras()
 +        }
-+      val transcript = FkzAudioTranscript(attachmentId = attachmentId, text = text)
 +      db.update(TABLE_NAME)
 +        .values(MESSAGE_EXTRAS to extras.copy(fkzAudioTranscript = transcript).encode())
 +        .where("$ID = ?", messageId)
@@ -603,11 +664,27 @@ index 268d17a..2513e6b 100644
    fun setStarred(messageId: Long, starred: Boolean) {
      setStarred(setOf(messageId), starred)
    }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/ThreadTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/ThreadTable.kt
+index d70ec3a..e728961 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/database/ThreadTable.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/database/ThreadTable.kt
+@@ -2028,7 +2028,10 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
+         readReceiptCount = record.hasReadReceipt().toInt(),
+         unreadCount = unreadCount,
+         unreadMentionCount = unreadMentionCount,
+-        messageExtras = record.messageExtras
++        // Keep local audio and timing data out of the conversation list.
++        messageExtras = record.messageExtras?.let { extras ->
++          if (extras.fkzAudioTranscript == null) extras else extras.copy(fkzAudioTranscript = null).takeUnless { it == MessageExtras() }
++        }
+       )
+ 
+       if (notifyListeners) {
 diff --git a/app/src/main/protowire/Database.proto b/app/src/main/protowire/Database.proto
-index 5119fcd..3010a32 100644
+index 5119fcd..ba875ce 100644
 --- a/app/src/main/protowire/Database.proto
 +++ b/app/src/main/protowire/Database.proto
-@@ -527,7 +527,15 @@ message ExternalLaunchTransactionState {
+@@ -527,7 +527,33 @@ message ExternalLaunchTransactionState {
      string               paymentSourceType    = 3;
  }
  
@@ -615,6 +692,24 @@ index 5119fcd..3010a32 100644
 +message FkzAudioTranscript {
 +    int64 attachmentId = 1;
 +    string text = 2;
++    string providerPackage = 3;
++    string providerService = 4;
++    string providerLabel = 5;
++    string providerVersion = 6;
++    int64 completedAtMs = 7;
++    int32 contractVersion = 8;
++    string engineId = 9;
++    string engineVersion = 10;
++    string languageHint = 11;
++    repeated FkzTranscriptSegment segments = 12;
++    // The current Open Transcribe API has no model field. Never infer one from engineId.
++    optional string modelName = 13;
++}
++
++message FkzTranscriptSegment {
++    int64 startMs = 1;
++    int64 endMs = 2;
++    string text = 3;
 +}
 +
  message MessageExtras {
@@ -625,10 +720,10 @@ index 5119fcd..3010a32 100644
          signalservice.GroupContext gv1Context = 2;
 diff --git a/app/src/main/res/layout/audio_transcript.xml b/app/src/main/res/layout/audio_transcript.xml
 new file mode 100644
-index 0000000..ec11ff8
+index 0000000..e0035ea
 --- /dev/null
 +++ b/app/src/main/res/layout/audio_transcript.xml
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,31 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
 +    android:layout_width="match_parent"
@@ -649,6 +744,16 @@ index 0000000..ec11ff8
 +        android:layout_width="match_parent"
 +        android:layout_height="wrap_content"
 +        android:paddingBottom="4dp" />
++
++    <TextView
++        android:id="@+id/transcript_details"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:minHeight="40dp"
++        android:gravity="center_vertical"
++        android:text="@string/audio_transcribe_details"
++        android:textStyle="bold"
++        android:background="?attr/selectableItemBackground" />
 +</LinearLayout>
 diff --git a/app/src/main/res/layout/conversation_item_received_multimedia.xml b/app/src/main/res/layout/conversation_item_received_multimedia.xml
 index a16d474..357aa03 100644
@@ -692,10 +797,10 @@ index cb31ca6..9e71831 100644
              android:layout_width="210dp"
 diff --git a/app/src/main/res/values-de/audio_transcription.xml b/app/src/main/res/values-de/audio_transcription.xml
 new file mode 100644
-index 0000000..77c4f25
+index 0000000..f5dad59
 --- /dev/null
 +++ b/app/src/main/res/values-de/audio_transcription.xml
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,12 @@
 +<resources>
 +    <string name="audio_transcribe">Transkribieren</string>
 +    <string name="audio_transcribe_choose">Welche App soll die Aufnahme erhalten? Sie kann eine Kopie behalten.</string>
@@ -704,13 +809,16 @@ index 0000000..77c4f25
 +    <string name="audio_transcribe_model">Richte zuerst ein Spracherkennungsmodell in der Transkriptionsapp ein.</string>
 +    <string name="audio_transcribe_pending">Wird transkribiert…</string>
 +    <string name="audio_transcribe_empty">Keine Sprache erkannt.</string>
++    <string name="audio_transcribe_details">Transkriptdetails</string>
++    <string name="audio_transcribe_unknown">Nicht gemeldet</string>
++    <string name="audio_transcribe_model_name">Modell · %1$s</string>
 +</resources>
 diff --git a/app/src/main/res/values/audio_transcription.xml b/app/src/main/res/values/audio_transcription.xml
 new file mode 100644
-index 0000000..04ec655
+index 0000000..c102ebc
 --- /dev/null
 +++ b/app/src/main/res/values/audio_transcription.xml
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,12 @@
 +<resources>
 +    <string name="audio_transcribe">Transcribe</string>
 +    <string name="audio_transcribe_choose">Which app should receive this audio? It may keep a copy.</string>
@@ -719,4 +827,7 @@ index 0000000..04ec655
 +    <string name="audio_transcribe_model">Set up a speech recognition model in the transcription app first.</string>
 +    <string name="audio_transcribe_pending">Transcribing…</string>
 +    <string name="audio_transcribe_empty">No speech detected.</string>
++    <string name="audio_transcribe_details">Transcript details</string>
++    <string name="audio_transcribe_unknown">Not reported</string>
++    <string name="audio_transcribe_model_name">Model · %1$s</string>
 +</resources>

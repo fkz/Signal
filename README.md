@@ -26,6 +26,9 @@ Long press a downloaded audio message, select **Transcribe** and choose a truste
 That app receives the recording and may retain its own copy or transcript.
 View-once messages are excluded. The indicator and optional partial text appear
 under the player. Leaving the conversation cancels unfinished work.
+Tap **Transcript details** for the provider, engine and timed segments when
+available. The standard does not identify the exact model. Missing metadata
+is never inferred from an engine name. A new successful run replaces the prior result.
 
 The final transcript stays in the encrypted message row. It does not replace the
 body or caption and is not sent to chat participants. Deleting the message also
