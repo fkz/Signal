@@ -56,6 +56,9 @@ The [UI patch](patches/0004-internal-details-and-labs.patch) leaves Android debu
 
 ## Build with GitHub Actions
 
+Fresh builds use the same Nix flake as local builds through `scripts/nix-build.sh`.
+Reusing a verified artifact skips Nix entirely. Signing runs on a separate runner.
+
 Open [Signal Teilen ARM64](https://github.com/fkz/Signal/actions/workflows/build.yml), select **Run workflow** and choose `main`.
 
 - **Unsigned build** — Leave signing unchecked. Pull requests targeting `main` also run unsigned builds. Download **unsigned-arm64** from **Artifacts** and extract `unsigned.apk`. Sign it before installing.
