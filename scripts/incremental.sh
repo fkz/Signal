@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Preview builds only. Keep the patched checkout and Gradle outputs between runs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $# == 1 && $1 == --preview ]] || { echo "Usage: scripts/incremental.sh --preview" >&2; exit 2; }
+mkdir -p .local
+dev=$(scripts/nix-build.sh --dev --out-link .local/dev --print-out-paths)
+if [[ ! -e work ]]; then
+  cp -r "$dev/work" work
+  chmod -R u+w work
+  echo "$dev" > work/.git/signal-dev
+elif [[ $(cat work/.git/signal-dev 2>/dev/null || true) != "$dev" ]]; then
+  echo "Existing work/ or changed build inputs. Save edits and move work/ aside before rebuilding." >&2
+  exit 1
+fi
+export JAVA_HOME="$dev/jdk" ANDROID_HOME="$dev/sdk" MAVEN_REPO="$dev/maven"
+if [[ -L .local/gradle && ! -O .local/gradle ]]; then
+  echo "Gradle cache link is missing its target or points to a directory owned by another user." >&2
+  exit 1
+fi
+GRADLE_USER_HOME=$(realpath -m .local/gradle)
+export GRADLE_USER_HOME
+mkdir -p "$GRADLE_USER_HOME"
+cat "$dev/offline.gradle" scripts/preview.gradle > "$GRADLE_USER_HOME/init.gradle.new"
+mv "$GRADLE_USER_HOME/init.gradle.new" "$GRADLE_USER_HOME/init.gradle"
+python3 tests/test_audio_transcript.py
+bash scripts/build.sh

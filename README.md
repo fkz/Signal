@@ -128,6 +128,40 @@ run `scripts/nix-build.sh --source --no-link` and record the reported hash after
 Check the
 hash with `nix build .#deps` and verify the full build.
 
+## Fast preview for manual installation
+
+On pushes to `main`, [ARM64 Preview](https://github.com/fkz/Signal/actions/workflows/preview.yml)
+runs alongside the release workflow. You can also start it manually. Only
+`main` can request signing. Review the commit and approve the preview's
+**signing** deployment separately. Download **Signal-Teilen-Preview-arm64**
+from that run and extract the APK. Previews never publish to F-Droid or
+advance the fork revision.
+
+The preview skips R8 optimization and obfuscation. It keeps debugging off
+and uses the release app ID, version code and signing certificate. Installing
+it replaces the existing app and uses its **live data**. Only test trusted
+commits. A preview can change your database, and installing the final APK
+does not undo those changes.
+
+Install the preview and then the release from the same commit manually.
+Android accepts an [equal version code](https://developer.android.com/google/play/app-updates#how-android-handles-app-updates).
+Do not uninstall between builds.
+
+```bash
+adb install -r Signal-Teilen-Preview-arm64.apk
+# Once the optimized release is available
+adb install -r Signal-Teilen-arm64.apk
+```
+
+For local previews, run `scripts/incremental.sh --preview` in a fresh
+worktree. Nix prepares the patched source and pinned tools. Gradle then runs
+offline outside the Nix sandbox. Edit the sources in `work/` and repeat the
+command to reuse local outputs. The unsigned APK is in `out/unsigned.apk`.
+Save your edits as patches before moving `work/` aside if the inputs change.
+CI restores Gradle's task cache across runs. A cold build or changes to the
+large app module can still take several minutes. The release workflow
+continues to use the isolated Nix build without the preview cache.
+
 ## Build locally with an existing Android SDK
 
 On Linux, install Bash, Git, JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0 and NDK 28.0.13004108. Set `ANDROID_HOME` to the SDK directory. Allow several gigabytes of RAM and free disk space.
