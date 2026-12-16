@@ -1,0 +1,10 @@
+// Keep the release identity and runtime flags, skip R8 for local testing.
+beforeProject { project ->
+    project.pluginManager.withPlugin("com.android.application") {
+        project.androidComponents.finalizeDsl { android ->
+            def release = android.buildTypes.getByName("release")
+            release.shrinkResources = false
+            release.minifyEnabled = false
+        }
+    }
+}

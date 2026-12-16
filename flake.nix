@@ -74,7 +74,7 @@
           --replace-fail 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.6.0-all.zip' 'distributionUrl=file://${gradleZip}/gradle-9.6.0-all.zip'
         echo "android.aapt2FromMavenOverride=$ANDROID_HOME/build-tools/36.0.0/aapt2" >> work/gradle.properties
         ${attrs.setup}
-        bash scripts/build.sh
+        ${attrs.command or "bash scripts/build.sh"}
         ${attrs.install}
       '';
       deps = build {
@@ -103,6 +103,21 @@
     in {
       packages.${system} = {
         inherit deps source;
+        dev = build {
+          name = "signal-dev-${tag}";
+          setup = "";
+          command = ''
+            mkdir -p "$out"
+            mv work "$out/work"
+            cp -rs ${deps} "$out/maven"
+            chmod -R u+w "$out/maven"
+            python3 ${./scripts/maven-aliases.py} "$out/maven"
+            ln -s "$JAVA_HOME" "$out/jdk"
+            ln -s "$ANDROID_HOME" "$out/sdk"
+            cp ${./offline.gradle} "$out/offline.gradle"
+          '';
+          install = "";
+        };
         default = build {
           name = "signal-teilen-${tag}-${builtins.elemAt pin 2}";
           setup = ''
