@@ -1,0 +1,170 @@
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionDetails.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionDetails.kt
+index d4584fd..1b17376 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionDetails.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionDetails.kt
+@@ -9,5 +9,6 @@ data class ReactionDetails(
+   val sender: Recipient,
+   val baseEmoji: String,
+   val displayEmoji: String,
+-  val timestamp: Long
++  val dateSent: Long,
++  val dateReceived: Long
+ )
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java
+index db7e3bc..d6e5393 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java
++++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java
+@@ -1,5 +1,6 @@
+ package org.thoughtcrime.securesms.reactions;
+ 
++import android.content.Context;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
+@@ -13,9 +14,13 @@ import com.bumptech.glide.Glide;
+ import org.thoughtcrime.securesms.R;
+ import org.thoughtcrime.securesms.badges.BadgeImageView;
+ import org.thoughtcrime.securesms.components.AvatarImageView;
++import org.thoughtcrime.securesms.util.DateUtils;
+ 
++import java.text.SimpleDateFormat;
+ import java.util.Collections;
++import java.util.Date;
+ import java.util.List;
++import java.util.Locale;
+ 
+ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecipientsAdapter.ViewHolder> {
+ 
+@@ -61,6 +66,7 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+     private final BadgeImageView  badge;
+     private final TextView        recipient;
+     private final TextView        emoji;
++    private final TextView        timestamps;
+     private final TextView        tapToRemoveText;
+ 
+     public ViewHolder(@NonNull View itemView) {
+@@ -70,13 +76,19 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+       badge           = itemView.findViewById(R.id.reactions_bottom_view_recipient_badge);
+       recipient       = itemView.findViewById(R.id.reactions_bottom_view_recipient_name);
+       emoji           = itemView.findViewById(R.id.reactions_bottom_view_recipient_emoji);
++      timestamps      = itemView.findViewById(R.id.reactions_bottom_view_recipient_timestamps);
+       tapToRemoveText = itemView.findViewById(R.id.reactions_bottom_view_recipient_tap_to_remove_action_text);
+     }
+ 
+     void bind(@NonNull ReactionDetails reaction, ReactionViewPagerAdapter.EventListener listener, boolean isGroupTerminated) {
+       this.emoji.setText(reaction.getDisplayEmoji());
+ 
++      Context          context   = itemView.getContext();
++      SimpleDateFormat formatter = DateUtils.getDetailedDateFormatter(context, Locale.getDefault());
++      String           sentTime  = formatter.format(new Date(reaction.getDateSent()));
++
+       if (reaction.getSender().isSelf()) {
++        timestamps.setText(context.getString(R.string.ReactionsRecipientAdapter_reacted, sentTime));
+         this.recipient.setText(R.string.ReactionsRecipientAdapter_you);
+         this.avatar.setRecipient(reaction.getSender());
+         this.badge.setBadge(null);
+@@ -88,7 +100,10 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+           tapToRemoveText.setVisibility(View.VISIBLE);
+         }
+       } else {
+-        this.recipient.setText(reaction.getSender().getDisplayName(itemView.getContext()));
++        String receivedTime = formatter.format(new Date(reaction.getDateReceived()));
++        timestamps.setText(context.getString(R.string.message_details_header_sent) + " " + sentTime + "\n" +
++                           context.getString(R.string.message_details_header_received) + " " + receivedTime);
++        this.recipient.setText(reaction.getSender().getDisplayName(context));
+         this.avatar.setAvatar(Glide.with(avatar), reaction.getSender(), false);
+         this.badge.setBadgeFromRecipient(reaction.getSender());
+         itemView.setOnClickListener(null);
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt
+index 3cc35b5..fccba79 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt
+@@ -43,7 +43,8 @@ class ReactionsRepository {
+         sender = Recipient.resolved(reaction.author),
+         baseEmoji = EmojiUtil.getCanonicalRepresentation(reaction.emoji),
+         displayEmoji = reaction.emoji,
+-        timestamp = reaction.dateReceived
++        dateSent = reaction.dateSent,
++        dateReceived = reaction.dateReceived
+       )
+     }
+   }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsViewModel.java b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsViewModel.java
+index 26b667a..737cc0b 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsViewModel.java
++++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsViewModel.java
+@@ -55,8 +55,8 @@ public class ReactionsViewModel extends ViewModel {
+ 
+   private long getLatestTimestamp(List<ReactionDetails> reactions) {
+     return reactions.stream()
+-                    .max(Comparator.comparingLong(ReactionDetails::getTimestamp))
+-                    .map(ReactionDetails::getTimestamp)
++                    .max(Comparator.comparingLong(ReactionDetails::getDateReceived))
++                    .map(ReactionDetails::getDateReceived)
+                     .orElse(-1L);
+   }
+ 
+diff --git a/app/src/main/res/layout/reactions_bottom_sheet_dialog_fragment_recipient_item.xml b/app/src/main/res/layout/reactions_bottom_sheet_dialog_fragment_recipient_item.xml
+index f624ae2..60d47c5 100644
+--- a/app/src/main/res/layout/reactions_bottom_sheet_dialog_fragment_recipient_item.xml
++++ b/app/src/main/res/layout/reactions_bottom_sheet_dialog_fragment_recipient_item.xml
+@@ -3,7 +3,10 @@
+     xmlns:app="http://schemas.android.com/apk/res-auto"
+     xmlns:tools="http://schemas.android.com/tools"
+     android:layout_width="match_parent"
+-    android:layout_height="52dp"
++    android:layout_height="wrap_content"
++    android:minHeight="52dp"
++    android:paddingTop="8dp"
++    android:paddingBottom="8dp"
+     tools:viewBindingIgnore="true">
+ 
+     <org.thoughtcrime.securesms.components.AvatarImageView
+@@ -48,6 +51,14 @@
+             android:textColor="@color/signal_text_primary"
+             tools:text="@tools:sample/full_names" />
+ 
++        <TextView
++            android:id="@+id/reactions_bottom_view_recipient_timestamps"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginStart="8dp"
++            android:textAppearance="@style/TextAppearance.Signal.Caption"
++            android:textColor="@color/signal_text_secondary" />
++
+         <org.thoughtcrime.securesms.components.FromTextView
+             android:id="@+id/reactions_bottom_view_recipient_tap_to_remove_action_text"
+             android:layout_width="wrap_content"
+@@ -67,7 +78,7 @@
+     <org.thoughtcrime.securesms.components.emoji.EmojiTextView
+         android:id="@+id/reactions_bottom_view_recipient_emoji"
+         android:layout_width="wrap_content"
+-        android:layout_height="0dp"
++        android:layout_height="wrap_content"
+         android:layout_marginStart="16dp"
+         android:layout_marginEnd="16dp"
+         android:gravity="center"
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index 2685564..8281da2 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -2136,6 +2136,7 @@
+ 
+     <!-- ReactionsRecipientAdapter -->
+     <string name="ReactionsRecipientAdapter_you">Du</string>
++    <string name="ReactionsRecipientAdapter_reacted">Reagiert %1$s</string>
+ 
+     <!-- RecaptchaRequiredBottomSheetFragment -->
+     <string name="RecaptchaRequiredBottomSheetFragment_verify_to_continue_messaging">Verifizieren um weiter Nachrichten zu versenden</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 24fc3d8..233cbab 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -2138,6 +2138,7 @@
+ 
+     <!-- ReactionsRecipientAdapter -->
+     <string name="ReactionsRecipientAdapter_you">You</string>
++    <string name="ReactionsRecipientAdapter_reacted">Reacted %1$s</string>
+ 
+     <!-- RecaptchaRequiredBottomSheetFragment -->
+     <string name="RecaptchaRequiredBottomSheetFragment_verify_to_continue_messaging">Verify to continue messaging</string>
