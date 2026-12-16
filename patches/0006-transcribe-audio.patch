@@ -10,6 +10,34 @@ index aac94f7..c129aa0 100644
      buildConfig = true
      viewBinding = true
      compose = true
+diff --git a/app/src/androidTest/java/org/thoughtcrime/securesms/database/AttachmentTableTest.kt b/app/src/androidTest/java/org/thoughtcrime/securesms/database/AttachmentTableTest.kt
+index 5b6c903..0e7336c 100644
+--- a/app/src/androidTest/java/org/thoughtcrime/securesms/database/AttachmentTableTest.kt
++++ b/app/src/androidTest/java/org/thoughtcrime/securesms/database/AttachmentTableTest.kt
+@@ -38,6 +38,7 @@ import org.thoughtcrime.securesms.attachments.Attachment
+ import org.thoughtcrime.securesms.attachments.PointerAttachment
+ import org.thoughtcrime.securesms.attachments.UriAttachment
+ import org.thoughtcrime.securesms.backup.v2.ArchivedMediaObject
++import org.thoughtcrime.securesms.conversation.AudioTranscription
+ import org.thoughtcrime.securesms.database.model.databaseprotos.AudioWaveFormData
+ import org.thoughtcrime.securesms.dependencies.AppDependencies
+ import org.thoughtcrime.securesms.keyvalue.SignalStore
+@@ -71,6 +72,15 @@ class AttachmentTableTest {
+   @get:Rule
+   val harness = SignalActivityRule(othersCount = 10)
+ 
++  @Test
++  fun transcriptionReloadResolvesDownloadedAudioWithoutConversationUi() {
++    val id = seedOffloadCandidate(contentType = MediaUtil.AUDIO_AAC)
++    val attachment = requireNotNull(SignalDatabase.attachments.getAttachment(id))
++    val record = requireNotNull(AudioTranscription.loadMessage(attachment.mmsId))
++    val slide = requireNotNull(AudioTranscription.audio(record))
++    assertEquals(attachment.uri, slide.uri)
++  }
++
+   @Before
+   fun setUp() {
+     SignalDatabase.attachments.deleteAllAttachments()
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
 index f21cb66..3532054 100644
 --- a/app/src/main/AndroidManifest.xml
@@ -223,10 +251,10 @@ index de8d4b5..89d2ec7 100644
  }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
 new file mode 100644
-index 0000000..d8724f2
+index 0000000..8f2ef4c
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
-@@ -0,0 +1,427 @@
+@@ -0,0 +1,436 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ComponentName
@@ -265,6 +293,7 @@ index 0000000..d8724f2
 +import org.thoughtcrime.securesms.database.AudioTranscript
 +import org.thoughtcrime.securesms.database.AudioTranscriptTable
 +import org.thoughtcrime.securesms.database.SignalDatabase
++import org.thoughtcrime.securesms.database.withAttachments
 +import org.thoughtcrime.securesms.database.model.MessageRecord
 +import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 +import org.thoughtcrime.securesms.keyvalue.SignalStore
@@ -330,8 +359,13 @@ index 0000000..d8724f2
 +    }
 +  }
 +
++  // MessageTable reads the message row with an empty slide deck. Resolve the
++  // current attachments on the IO dispatcher before validating the audio key.
++  internal fun loadMessage(messageId: Long): MessageRecord? =
++    SignalDatabase.messages.getMessageRecordOrNull(messageId)?.withAttachments()
++
 +  private fun load(key: Key): MessageRecord? {
-+    val record = SignalDatabase.messages.getMessageRecordOrNull(key.message) ?: return null
++    val record = loadMessage(key.message) ?: return null
 +    val slide = audio(record) ?: return null
 +    return record.takeIf { key(record, slide) == key }
 +  }
@@ -348,7 +382,7 @@ index 0000000..d8724f2
 +    scope.launch {
 +      val key = try {
 +        withContext(Dispatchers.IO) {
-+          val record = SignalDatabase.messages.getMessageRecordOrNull(messageId) ?: return@withContext null
++          val record = loadMessage(messageId) ?: return@withContext null
 +          val slide = audio(record) ?: return@withContext null
 +          key(record, slide).takeIf { it.attachment == attachmentId && allowed(record) }
 +        }
@@ -378,7 +412,10 @@ index 0000000..d8724f2
 +            val record = load(key) ?: return@withContext null
 +            if (automatic && (!allowed(record) || AudioTranscriptTable.get(key.message, key.attachment) != null)) return@withContext null
 +            audio(record)
-+          } ?: return@withLock
++          } ?: run {
++            if (!automatic) Toast.makeText(context, R.string.audio_transcribe_failed, Toast.LENGTH_LONG).show()
++            return@withLock
++          }
 +          if (automatic && SignalStore.settings.autoTranscriptProvider != provider.flattenToString()) return@withLock
 +          task.durationMs = ((slide.asAttachment().audioHash?.durationSeconds ?: 0f) * 1000).toLong()
 +          task.started = SystemClock.elapsedRealtime()
