@@ -9,4 +9,9 @@ cp flake.nix flake.lock offline.gradle upstream.lock "$src/"
 cp scripts/{prepare.sh,build.sh,maven-aliases.py} "$src/scripts/"
 cp patches/*.patch "$src/patches/"
 cp tests/test_audio_transcript.py "$src/tests/"
-nix build "path:$src" "$@"
+target=default
+if [[ ${1:-} == --deps ]]; then
+  target=deps
+  shift
+fi
+nix build "path:$src#$target" "$@"

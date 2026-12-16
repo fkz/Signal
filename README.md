@@ -85,7 +85,13 @@ It copies the build inputs into a temporary directory and runs the same flake
 without Git discovery. Avoid `nix build path:.` in a working checkout because
 that can copy ignored files, including private keys, into the Nix store.
 
-The first build runs Gradle twice. The network-enabled step collects a
+The flake offers the public [signal cache](https://app.cachix.org/cache/signal).
+Accept its settings if you trust the cache and your Nix daemon permits it.
+CI reads from the cache on fresh builds. To populate it, set the repository
+secret `CACHIX_AUTH_TOKEN` to a write token scoped to `signal`. Only pushes to
+`main` upload the Maven repository. The APK and Android SDK stay out of Cachix.
+
+On a cold cache the first build runs Gradle twice. The network-enabled step collects a
 hash-pinned Maven repository. The APK step uses that repository offline.
 After an upstream update, refresh the source hash on line four of `upstream.lock`, check the
 Gradle URL and checksum against the wrapper patch, then refresh the Maven

@@ -1,5 +1,9 @@
 {
   description = "Signal Teilen for Android (ARM64)";
+  nixConfig = {
+    extra-substituters = [ "https://signal.cachix.org" ];
+    extra-trusted-public-keys = [ "signal.cachix.org-1:paB0aO+HyCvbEyfCHIgwy7qWuQ6ZEiEhtzfYqQCTCJw=" ];
+  };
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   outputs = { self, nixpkgs }:
     let
