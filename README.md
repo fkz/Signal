@@ -196,7 +196,7 @@ python3 .agents/skills/signal-update/scripts/check.py upstream.lock
 
 [upstream.lock](upstream.lock) records the release tag, full upstream commit ID, fork revision (1–99) and Nix source hash (SHA-256 in SRI format, including the original commit object, excluding Git packfiles), one per line. The first build used [v8.39.2](https://github.com/signalapp/Signal-Android/releases/tag/v8.39.2) at [a012ce59](https://github.com/signalapp/Signal-Android/commit/a012ce59ad3838d4fa90c0e899cf4c59774abb6f). Resolve annotated tags in the upstream checkout with `git rev-parse 'v8.39.2^{commit}'`.
 
-1. Increment the revision for changes on the same base. Reset it to 1 on a new base only if the Android version code increases. The formula is `canonicalVersionCode × 100 + revision`.
+1. After either successful Pages deployment, the workflow advances the revision on main by one if the published APK version still matches upstream.lock. The GitHub Actions token needs Contents write access to main. Its push does not trigger a new build. At revision 99 the check fails and requires a newer upstream base. For unpublished builds, increment manually if needed. Reset it to 1 on a new base only if the Android version code increases. The formula is `canonicalVersionCode × 100 + revision`.
 2. Run `scripts/prepare.sh` to apply patches in filename order. A moved tag, version mismatch or patch conflict stops the build. Refresh patches in a clean checkout. If Gradle changes, update the checksum patch using the official SHA-256 digest for that distribution.
 3. Commit only the updated patches and lock file for a version bump. Check the artifact and version code before signing with the existing key.
 
