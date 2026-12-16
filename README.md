@@ -25,7 +25,22 @@ and set up a local model. In Anti-Vocale, enable **Settings → Automation → O
 Long press a downloaded audio message, select **Transcribe** and choose a trusted app.
 That app receives the recording and may retain its own copy or transcript.
 View-once messages are excluded. The indicator and optional partial text appear
-under the player. Leaving the conversation cancels unfinished work.
+under the player. Progress shows elapsed time and, when timed segments and
+audio duration are available, an estimated percentage. With only segment
+times it shows the audio processed. Tap the banner in a chat or the chat list
+to return to the message. Jobs run one at a time across chat changes while
+the Signal process lives. Unfinished jobs do not survive process termination.
+
+Long press the audio and choose **Transcribe** again to replace or delete a
+saved transcript. A failed retry leaves the old result intact.
+
+**Settings → Chats → Automatically transcribe incoming voice messages** is
+off by default. Choosing an app sends it downloaded incoming voice notes from
+accepted chats, including disappearing messages. This can expose recordings
+to a provider that stores or uploads them. Stories, blocked contacts, view-once
+media and backfill jobs are excluded. Turning the setting off prevents queued
+automatic requests from starting. It cannot revoke audio already shared.
+
 Tap **Transcript details** for the provider, engine and timed segments when
 available. The standard does not identify the exact model. Missing metadata
 is never inferred from an engine name. A new successful run replaces the prior result.
