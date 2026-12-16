@@ -164,12 +164,24 @@ index 0000000..99166ba
 +    @nullable String mimeType;
 +    @nullable String languageHint;
 +}
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java b/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
+index 94cfd26..ec78caa 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
++++ b/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
+@@ -382,6 +382,7 @@ public class FullBackupExporter extends FullBackupBase {
+     boolean isEmojiFtsSecretTable = !table.equals(EmojiSearchTable.TABLE_NAME) && table.startsWith(EmojiSearchTable.TABLE_NAME);
+ 
+     return !isReservedTable &&
++           !table.equals(org.thoughtcrime.securesms.database.AudioTranscriptTable.TABLE_NAME) &&
+            !isMmsFtsSecretTable &&
+            !isEmojiFtsSecretTable;
+   }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
 new file mode 100644
-index 0000000..ba30a67
+index 0000000..91dae79
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,182 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ComponentName
@@ -179,6 +191,7 @@ index 0000000..ba30a67
 +import android.widget.TextView
 +import android.widget.Toast
 +import androidx.fragment.app.Fragment
++import androidx.lifecycle.LifecycleOwner
 +import androidx.lifecycle.lifecycleScope
 +import com.google.android.material.dialog.MaterialAlertDialogBuilder
 +import kotlinx.coroutines.CancellationException
@@ -189,11 +202,11 @@ index 0000000..ba30a67
 +import org.thoughtcrime.securesms.R
 +import org.thoughtcrime.securesms.attachments.DatabaseAttachment
 +import org.thoughtcrime.securesms.database.AttachmentTable
-+import org.thoughtcrime.securesms.database.SignalDatabase
++import org.thoughtcrime.securesms.database.AudioTranscript
++import org.thoughtcrime.securesms.database.AudioTranscriptTable
 +import org.thoughtcrime.securesms.database.model.MessageRecord
 +import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 +import org.thoughtcrime.securesms.mms.AudioSlide
-+import org.thoughtcrime.securesms.database.model.databaseprotos.FkzAudioTranscript
 +import java.text.DateFormat
 +import java.util.Date
 +import java.util.WeakHashMap
@@ -201,7 +214,7 @@ index 0000000..ba30a67
 +/** Main-thread presentation. A recycled row must never receive another message's text. */
 +object AudioTranscription {
 +  private data class Key(val message: Long, val sent: Long, val attachment: Long)
-+  private data class Row(val key: Key, val saved: FkzAudioTranscript?)
++  private data class Row(val key: Key, val saved: AudioTranscript?)
 +  private val rows = WeakHashMap<View, Row>()
 +  private val pending = mutableMapOf<Key, String>()
 +
@@ -217,13 +230,27 @@ index 0000000..ba30a67
 +    Key(record.id, record.dateSent, (slide.asAttachment() as DatabaseAttachment).attachmentId.id)
 +
 +  @JvmStatic
-+  fun bind(view: View, record: MessageRecord, colors: ColorStateList) {
++  fun bind(view: View, owner: LifecycleOwner, record: MessageRecord, colors: ColorStateList) {
 +    val key = key(record, audio(record) ?: return)
-+    val saved = record.messageExtras?.fkzAudioTranscript?.takeIf { it.attachmentId == key.attachment }
-+    val row = Row(key, saved)
++    val row = Row(key, null)
 +    rows[view] = row
 +    view.findViewById<TextView>(R.id.transcript_text).setTextColor(colors)
 +    render(view, row)
++    owner.lifecycleScope.launch {
++      val saved = try {
++        withContext(Dispatchers.IO) { AudioTranscriptTable.get(key.message, key.attachment) }
++      } catch (e: CancellationException) {
++        throw e
++      } catch (_: Exception) {
++        return@launch
++      }
++      // Identity protects both recycled rows and a newer transcription finishing first.
++      if (saved != null && rows[view] === row) {
++        val updated = Row(key, saved)
++        rows[view] = updated
++        render(view, updated)
++      }
++    }
 +  }
 +
 +  @JvmStatic
@@ -248,7 +275,7 @@ index 0000000..ba30a67
 +    details.setOnClickListener { if (transcript != null) showDetails(view, transcript) }
 +  }
 +
-+  private fun showDetails(view: View, transcript: FkzAudioTranscript) {
++  private fun showDetails(view: View, transcript: AudioTranscript) {
 +    val context = view.context
 +    val unknown = context.getString(R.string.audio_transcribe_unknown)
 +    fun time(ms: Long) = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
@@ -270,7 +297,7 @@ index 0000000..ba30a67
 +      .show()
 +  }
 +
-+  private fun refresh(key: Key, result: FkzAudioTranscript? = null) {
++  private fun refresh(key: Key, result: AudioTranscript? = null) {
 +    for ((view, row) in rows.entries.toList()) {
 +      if (row.key == key) {
 +        val updated = if (result == null) row else Row(key, result)
@@ -308,7 +335,7 @@ index 0000000..ba30a67
 +          if (key in pending) return@launch
 +          pending[key] = context.getString(R.string.audio_transcribe_pending)
 +          refresh(key)
-+          var result: FkzAudioTranscript? = null
++          var result: AudioTranscript? = null
 +          try {
 +            val transcript = OpenTranscribeClient.transcribe(context.applicationContext, component, key.attachment, checkNotNull(slide.uri), slide.contentType) {
 +              if (it.isNotBlank()) {
@@ -320,7 +347,7 @@ index 0000000..ba30a67
 +              Toast.makeText(context, R.string.audio_transcribe_empty, Toast.LENGTH_LONG).show()
 +            } else {
 +              val saved = withContext(Dispatchers.IO) {
-+                SignalDatabase.messages.saveAudioTranscript(key.message, key.sent, transcript)
++                AudioTranscriptTable.save(key.message, key.sent, transcript)
 +              }
 +              if (saved) result = transcript
 +            }
@@ -338,7 +365,7 @@ index 0000000..ba30a67
 +  }
 +}
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java b/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
-index 7aa2039..b2eeec1 100644
+index 7aa2039..55613b8 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
 @@ -246,6 +246,8 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
@@ -358,7 +385,18 @@ index 7aa2039..b2eeec1 100644
      this.audioViewStub             = new Stub<>(findViewById(R.id.audio_view_stub), CachedStubInflater.INSTANCE);
      this.documentViewStub          = new Stub<>(findViewById(R.id.document_view_stub), CachedStubInflater.INSTANCE);
      this.sharedContactStub         = new Stub<>(findViewById(R.id.shared_contact_view_stub), CachedStubInflater.INSTANCE);
-@@ -845,6 +848,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+@@ -450,6 +453,10 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+     }
+     setBodyText(messageRecord, searchQuery, isMessageRequestAccepted, hasWallpaper);
+     setBubbleState(messageRecord, messageRecord.getFromRecipient(), hasWallpaper, colorizer);
++    if (transcriptStub != null && hasAudio(messageRecord) && AudioTranscription.audio(messageRecord) != null) {
++      if (transcriptView == null) transcriptView = transcriptStub.inflate();
++      AudioTranscription.bind(transcriptView, lifecycleOwner, messageRecord, bodyText.getTextColors());
++    }
+     setInteractionState(conversationMessage, pulse);
+     setStatusIcons(messageRecord, hasWallpaper);
+     setContactPhoto(author.get());
+@@ -845,6 +852,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
  
    @Override
    public void unbind() {
@@ -366,20 +404,9 @@ index 7aa2039..b2eeec1 100644
      isBound = false;
  
      if (author != null) {
-@@ -1454,6 +1458,10 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
- 
-       footer.setVisibility(VISIBLE);
-     } else if (hasAudio(messageRecord)) {
-+      if (transcriptStub != null && AudioTranscription.audio(messageRecord) != null) {
-+        if (transcriptView == null) transcriptView = transcriptStub.inflate();
-+        AudioTranscription.bind(transcriptView, messageRecord, bodyText.getTextColors());
-+      }
-       audioViewStub.get().setVisibility(View.VISIBLE);
-       if (mediaThumbnailStub.resolved()) mediaThumbnailStub.require().setVisibility(View.GONE);
-       if (documentViewStub.resolved()) documentViewStub.get().setVisibility(View.GONE);
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt
 new file mode 100644
-index 0000000..c53a361
+index 0000000..182bcb8
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt
 @@ -0,0 +1,137 @@
@@ -403,8 +430,8 @@ index 0000000..c53a361
 +import org.opentranscribe.api.ITranscriptionSession
 +import org.opentranscribe.api.TranscriptionError
 +import org.opentranscribe.api.TranscriptionRequest
-+import org.thoughtcrime.securesms.database.model.databaseprotos.FkzAudioTranscript
-+import org.thoughtcrime.securesms.database.model.databaseprotos.FkzTranscriptSegment
++import org.thoughtcrime.securesms.database.AudioTranscript
++import org.thoughtcrime.securesms.database.TranscriptSegment
 +import org.thoughtcrime.securesms.mms.PartAuthority
 +
 +/** File arm of https://github.com/23rd/Scrib/blob/master/CONTRACT.md (v3). */
@@ -423,7 +450,7 @@ index 0000000..c53a361
 +    uri: Uri,
 +    mimeType: String,
 +    preview: (String) -> Unit
-+  ): FkzAudioTranscript = withContext(Dispatchers.IO) {
++  ): AudioTranscript = withContext(Dispatchers.IO) {
 +    val connected = CompletableDeferred<IBinder>()
 +    // Progress is cumulative. Only the most recent preview is needed.
 +    val updates = Channel<Update>(Channel.CONFLATED)
@@ -443,7 +470,7 @@ index 0000000..c53a361
 +
 +    // Segment calls precede the terminal result on the same one-way Binder.
 +    // Avoid conflating them with the replaceable progress events.
-+    val segments = mutableListOf<FkzTranscriptSegment>()
++    val segments = mutableListOf<TranscriptSegment>()
 +    var segmentChars = 0
 +    val callback = object : ITranscriptionCallback.Stub() {
 +      override fun onTranscriptionProgress(text: String?) {
@@ -456,7 +483,7 @@ index 0000000..c53a361
 +          updates.close(IllegalArgumentException("Too much segment data"))
 +          return
 +        }
-+        segments.add(FkzTranscriptSegment(startMs = startMs, endMs = endMs, text = text))
++        segments.add(TranscriptSegment(startMs = startMs, endMs = endMs, text = text))
 +        segmentChars += text.length
 +      }
 +
@@ -496,7 +523,7 @@ index 0000000..c53a361
 +          }
 +          session = null
 +          require(update.text.length <= 128000)
-+          FkzAudioTranscript(
++          AudioTranscript(
 +            attachmentId = attachmentId,
 +            text = update.text,
 +            providerPackage = provider.packageName,
@@ -583,141 +610,144 @@ index ee7996c..0e0c084 100644
          ReactionAction.SHARE -> handleShareAttachment(conversationMessage.messageRecord)
          ReactionAction.DOWNLOAD -> handleSaveAttachment(conversationMessage.messageRecord as MmsMessageRecord)
          ReactionAction.COPY -> handleCopyMessage(conversationMessage.multiselectCollection.toSet())
-diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/AttachmentTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/AttachmentTable.kt
-index 153c857..3e78e2b 100644
---- a/app/src/main/java/org/thoughtcrime/securesms/database/AttachmentTable.kt
-+++ b/app/src/main/java/org/thoughtcrime/securesms/database/AttachmentTable.kt
-@@ -1598,6 +1598,7 @@ class AttachmentTable(
-           }
-         }
- 
-+      messages.clearAudioTranscript(mmsId)
-       val deleteCount = db.delete(TABLE_NAME)
-         .where("$MESSAGE_ID = ?", mmsId)
-         .run()
-@@ -1730,6 +1731,7 @@ class AttachmentTable(
-           deletedMessageId = cursor.requireLong(MESSAGE_ID)
-           val metadataId = cursor.requireLongOrNull(METADATA_ID)
- 
-+          messages.clearAudioTranscript(cursor.requireLong(MESSAGE_ID), id.id)
-           db.delete(TABLE_NAME)
-             .where("$ID = ?", id.id)
-             .run()
-diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/MessageTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/MessageTable.kt
-index 268d17a..ef1b887 100644
---- a/app/src/main/java/org/thoughtcrime/securesms/database/MessageTable.kt
-+++ b/app/src/main/java/org/thoughtcrime/securesms/database/MessageTable.kt
-@@ -122,6 +122,7 @@ import org.thoughtcrime.securesms.database.model.databaseprotos.GV2UpdateDescrip
- import org.thoughtcrime.securesms.database.model.databaseprotos.GiftBadge
- import org.thoughtcrime.securesms.database.model.databaseprotos.GroupCallUpdateDetails
- import org.thoughtcrime.securesms.database.model.databaseprotos.MessageExportState
-+import org.thoughtcrime.securesms.database.model.databaseprotos.FkzAudioTranscript
- import org.thoughtcrime.securesms.database.model.databaseprotos.MessageExtras
- import org.thoughtcrime.securesms.database.model.databaseprotos.PinnedMessage
- import org.thoughtcrime.securesms.database.model.databaseprotos.PollTerminate
-@@ -2251,6 +2252,48 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
-     }
-   }
- 
-+  /** Local only. Recheck ownership after the external service returns, including remote deletes. */
-+  fun saveAudioTranscript(messageId: Long, sent: Long, transcript: FkzAudioTranscript): Boolean {
-+    val saved = writableDatabase.withinTransaction { db ->
-+      val attachment = attachments.getAttachment(AttachmentId(transcript.attachmentId))
-+      if (attachment == null || attachment.mmsId != messageId || !attachment.hasData) return@withinTransaction false
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/AudioTranscriptTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/AudioTranscriptTable.kt
+new file mode 100644
+index 0000000..d703a69
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/database/AudioTranscriptTable.kt
+@@ -0,0 +1,120 @@
++package org.thoughtcrime.securesms.database
 +
-+      val extras = db.select(MESSAGE_EXTRAS)
-+        .from(TABLE_NAME)
-+        .where("$ID = ? AND $DATE_SENT = ? AND $VIEW_ONCE = 0 AND $DELETED_BY IS NULL", messageId, sent)
-+        .run()
-+        .use { cursor ->
-+          if (!cursor.moveToFirst()) return@withinTransaction false
-+          cursor.requireBlob(MESSAGE_EXTRAS)?.let { MessageExtras.ADAPTER.decode(it) } ?: MessageExtras()
-+        }
-+      db.update(TABLE_NAME)
-+        .values(MESSAGE_EXTRAS to extras.copy(fkzAudioTranscript = transcript).encode())
-+        .where("$ID = ?", messageId)
-+        .run() == 1
-+    }
-+    if (saved) AppDependencies.databaseObserver.notifyMessageUpdateObservers(MessageId(messageId))
-+    return saved
-+  }
++import android.database.sqlite.SQLiteDatabase
++import org.json.JSONArray
++import org.signal.core.database.exists
++import org.signal.core.database.insertInto
++import org.signal.core.database.select
++import org.signal.core.util.requireInt
++import org.signal.core.util.requireLong
++import org.signal.core.util.requireNonNullString
++import org.signal.core.util.requireString
 +
-+  /** Called inside the attachment delete transaction, including remote message deletion. */
-+  internal fun clearAudioTranscript(messageId: Long, attachmentId: Long? = null) {
-+    val extras = writableDatabase.select(MESSAGE_EXTRAS)
++data class TranscriptSegment(val startMs: Long, val endMs: Long, val text: String)
++
++data class AudioTranscript(
++  val attachmentId: Long,
++  val text: String,
++  val providerPackage: String,
++  val providerService: String,
++  val providerLabel: String,
++  val providerVersion: String,
++  val completedAtMs: Long,
++  val contractVersion: Int,
++  val engineId: String,
++  val engineVersion: String,
++  val languageHint: String,
++  val segments: List<TranscriptSegment>,
++  // Open Transcribe does not currently identify the selected model.
++  val modelName: String? = null
++)
++
++/** Fork-local, created on open independently of upstream user_version. One result per audio message. */
++object AudioTranscriptTable {
++  const val TABLE_NAME = "fkz_audio_transcript"
++  const val CREATE_TABLE = """
++    CREATE TABLE IF NOT EXISTS fkz_audio_transcript (
++      message_id INTEGER PRIMARY KEY REFERENCES message(_id) ON DELETE CASCADE,
++      attachment_id INTEGER NOT NULL UNIQUE REFERENCES attachment(_id) ON DELETE CASCADE,
++      transcript TEXT NOT NULL,
++      provider_package TEXT NOT NULL,
++      provider_service TEXT NOT NULL,
++      provider_label TEXT NOT NULL,
++      provider_version TEXT NOT NULL,
++      completed_at_ms INTEGER NOT NULL,
++      contract_version INTEGER NOT NULL,
++      engine_id TEXT NOT NULL,
++      engine_version TEXT NOT NULL,
++      language_hint TEXT NOT NULL,
++      model_name TEXT,
++      segments_json TEXT NOT NULL
++    )
++  """
++
++  fun get(messageId: Long, attachmentId: Long): AudioTranscript? {
++    return SignalDatabase.readableDatabase.select()
 +      .from(TABLE_NAME)
-+      .where("$ID = ? AND $MESSAGE_EXTRAS IS NOT NULL", messageId)
++      .where("message_id = ? AND attachment_id = ?", messageId, attachmentId)
 +      .run()
 +      .use { cursor ->
-+        if (!cursor.moveToFirst()) return
-+        MessageExtras.ADAPTER.decode(cursor.requireNonNullBlob(MESSAGE_EXTRAS))
++        if (!cursor.moveToFirst()) return null
++        val segments = JSONArray(cursor.requireNonNullString("segments_json"))
++        AudioTranscript(
++          attachmentId = attachmentId,
++          text = cursor.requireNonNullString("transcript"),
++          providerPackage = cursor.requireNonNullString("provider_package"),
++          providerService = cursor.requireNonNullString("provider_service"),
++          providerLabel = cursor.requireNonNullString("provider_label"),
++          providerVersion = cursor.requireNonNullString("provider_version"),
++          completedAtMs = cursor.requireLong("completed_at_ms"),
++          contractVersion = cursor.requireInt("contract_version"),
++          engineId = cursor.requireNonNullString("engine_id"),
++          engineVersion = cursor.requireNonNullString("engine_version"),
++          languageHint = cursor.requireNonNullString("language_hint"),
++          modelName = cursor.requireString("model_name"),
++          segments = List(segments.length()) { index ->
++            val part = segments.getJSONArray(index)
++            TranscriptSegment(part.getLong(0), part.getLong(1), part.getString(2))
++          }
++        )
 +      }
-+    val transcript = extras.fkzAudioTranscript ?: return
-+    if (attachmentId != null && transcript.attachmentId != attachmentId) return
-+    val remaining = extras.copy(fkzAudioTranscript = null).encode()
-+    writableDatabase.update(TABLE_NAME)
-+      .values(MESSAGE_EXTRAS to remaining.takeIf { it.isNotEmpty() })
-+      .where("$ID = ?", messageId)
-+      .run()
 +  }
 +
-   fun setStarred(messageId: Long, starred: Boolean) {
-     setStarred(setOf(messageId), starred)
++  fun save(messageId: Long, sent: Long, result: AudioTranscript): Boolean {
++    val segments = JSONArray()
++    for (part in result.segments) {
++      segments.put(JSONArray().put(part.startMs).put(part.endMs).put(part.text))
++    }
++    val json = segments.toString()
++    // Leave room for metadata in an Android cursor window.
++    require(result.text.toByteArray().size + json.toByteArray().size < 1024 * 1024)
++    return SignalDatabase.runInTransaction { db ->
++      // A late callback must never recreate a deleted or replaced message.
++      if (!db.exists(MessageTable.TABLE_NAME)
++          .where("_id = ? AND date_sent = ? AND view_once = 0 AND deleted_by IS NULL", messageId, sent)
++          .run()) return@runInTransaction false
++      if (!db.exists(AttachmentTable.TABLE_NAME)
++          .where("_id = ? AND message_id = ? AND data_file IS NOT NULL", result.attachmentId, messageId)
++          .run()) return@runInTransaction false
++
++      db.insertInto(TABLE_NAME)
++        .values(
++          "message_id" to messageId,
++          "attachment_id" to result.attachmentId,
++          "transcript" to result.text,
++          "provider_package" to result.providerPackage,
++          "provider_service" to result.providerService,
++          "provider_label" to result.providerLabel,
++          "provider_version" to result.providerVersion,
++          "completed_at_ms" to result.completedAtMs,
++          "contract_version" to result.contractVersion,
++          "engine_id" to result.engineId,
++          "engine_version" to result.engineVersion,
++          "language_hint" to result.languageHint,
++          "model_name" to result.modelName,
++          "segments_json" to json
++        )
++        .run(conflictStrategy = SQLiteDatabase.CONFLICT_REPLACE) != -1L
++    }
++  }
++}
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/SignalDatabase.kt b/app/src/main/java/org/thoughtcrime/securesms/database/SignalDatabase.kt
+index 999d6d8..1faa1a8 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/database/SignalDatabase.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/database/SignalDatabase.kt
+@@ -82,6 +82,7 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
+ 
+   override fun onOpen(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
+     db.setForeignKeyConstraintsEnabled(true)
++    if (isPrimaryDatabase && !db.isReadOnly) db.execSQL(AudioTranscriptTable.CREATE_TABLE)
    }
-diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/ThreadTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/ThreadTable.kt
-index d70ec3a..e728961 100644
---- a/app/src/main/java/org/thoughtcrime/securesms/database/ThreadTable.kt
-+++ b/app/src/main/java/org/thoughtcrime/securesms/database/ThreadTable.kt
-@@ -2028,7 +2028,10 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
-         readReceiptCount = record.hasReadReceipt().toInt(),
-         unreadCount = unreadCount,
-         unreadMentionCount = unreadMentionCount,
--        messageExtras = record.messageExtras
-+        // Keep local audio and timing data out of the conversation list.
-+        messageExtras = record.messageExtras?.let { extras ->
-+          if (extras.fkzAudioTranscript == null) extras else extras.copy(fkzAudioTranscript = null).takeUnless { it == MessageExtras() }
-+        }
-       )
  
-       if (notifyListeners) {
-diff --git a/app/src/main/protowire/Database.proto b/app/src/main/protowire/Database.proto
-index 5119fcd..ba875ce 100644
---- a/app/src/main/protowire/Database.proto
-+++ b/app/src/main/protowire/Database.proto
-@@ -527,7 +527,33 @@ message ExternalLaunchTransactionState {
-     string               paymentSourceType    = 3;
- }
- 
-+// Fork-local metadata. Never include in a SignalService message.
-+message FkzAudioTranscript {
-+    int64 attachmentId = 1;
-+    string text = 2;
-+    string providerPackage = 3;
-+    string providerService = 4;
-+    string providerLabel = 5;
-+    string providerVersion = 6;
-+    int64 completedAtMs = 7;
-+    int32 contractVersion = 8;
-+    string engineId = 9;
-+    string engineVersion = 10;
-+    string languageHint = 11;
-+    repeated FkzTranscriptSegment segments = 12;
-+    // The current Open Transcribe API has no model field. Never infer one from engineId.
-+    optional string modelName = 13;
-+}
-+
-+message FkzTranscriptSegment {
-+    int64 startMs = 1;
-+    int64 endMs = 2;
-+    string text = 3;
-+}
-+
- message MessageExtras {
-+    FkzAudioTranscript fkzAudioTranscript = 51060001;
-+
-     oneof extra {
-         GV2UpdateDescription gv2UpdateDescription = 1;
-         signalservice.GroupContext gv1Context = 2;
+   override fun onCreate(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
 diff --git a/app/src/main/res/layout/audio_transcript.xml b/app/src/main/res/layout/audio_transcript.xml
 new file mode 100644
 index 0000000..e0035ea

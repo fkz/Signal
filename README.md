@@ -30,16 +30,17 @@ Tap **Transcript details** for the provider, engine and timed segments when
 available. The standard does not identify the exact model. Missing metadata
 is never inferred from an engine name. A new successful run replaces the prior result.
 
-The final transcript stays in the encrypted message row. It does not replace the
-body or caption and is not sent to chat participants. Deleting the message also
-deletes this local text. The provider's history is independent. Transcripts are
-not guaranteed to survive a backup and restore.
+The final transcript stays in the local SQLCipher database. It does not replace
+the body or caption and is not sent to chat participants. The provider's
+history is independent. Local transcript data is excluded from the legacy
+backup export and has no field in the standard Signal chat backup.
 
-Patch 0006 uses a fork-local field in the database protobuf, outside the upstream
-oneof. There is no SQL migration. If the MessageExtras guard in scripts/prepare.sh
-fails on an update, review the upstream declaration and reserved ranges. Only
-refresh the hash after verifying compatibility. A tag collision requires migration
-of existing payloads before enabling the new upstream decoder.
+Patch 0006 creates the fork-only table `fkz_audio_transcript` on opening the
+primary database. It leaves Signal's database version, migrations and message
+protobuf unchanged. Foreign keys remove the row when either the message or
+the attachment is deleted. When updating upstream, check for changes to those
+tables and backup handling. Test the schema after preparing the source with
+`python3 tests/test_audio_transcript.py`.
 
 ## Linked devices in contact profiles
 
