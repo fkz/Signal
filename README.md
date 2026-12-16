@@ -44,7 +44,9 @@ automatic requests from starting. It cannot revoke audio already shared.
 Tap **Transcript details** for the provider, engine and timed segments when
 available. Tap a timestamp or its text in the details to play from that point.
 During playback the current segment is centered and bold under the player.
-Tap another segment to seek. Pausing keeps the timeline visible. Recordings
+Drag the audio slider to preview a timestamp even while paused. Scroll the
+transcript to read ahead or back without changing playback. Tap **Live** to
+follow playback again, or tap a segment to play from there. Recordings
 without timed segments keep the plain transcript. The standard does not identify the exact model. Missing metadata
 is never inferred from an engine name. A new successful run replaces the prior result.
 

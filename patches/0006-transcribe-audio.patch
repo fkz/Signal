@@ -206,6 +206,37 @@ index 94cfd26..ec78caa 100644
             !isMmsFtsSecretTable &&
             !isEmojiFtsSecretTable;
    }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/AudioView.java b/app/src/main/java/org/thoughtcrime/securesms/components/AudioView.java
+index 2211f8f..e9ddd4f 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/AudioView.java
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/AudioView.java
+@@ -553,6 +553,9 @@ public final class AudioView extends FrameLayout {
+ 
+     @Override
+     public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
++      if (fromUser && callbacks != null && durationMillis > 0) {
++        callbacks.onUserSeek(Math.round(durationMillis * getProgress()), getProgress(), false);
++      }
+     }
+ 
+     @Override
+@@ -572,6 +575,9 @@ public final class AudioView extends FrameLayout {
+       if (audioSlide == null || audioSlide.getUri() == null) return;
+ 
+       if (callbacks != null) {
++        if (durationMillis > 0) {
++          callbacks.onUserSeek(Math.round(durationMillis * getProgress()), getProgress(), !wasPlaying);
++        }
+         if (wasPlaying) {
+           callbacks.onSeekTo(audioSlide.getUri(), getProgress());
+         } else {
+@@ -615,5 +621,6 @@ public final class AudioView extends FrameLayout {
+     void onStopAndReset(@NonNull Uri audioUri);
+     void onSpeedChanged(float speed, boolean isPlaying);
+     void onProgressUpdated(long durationMillis, long playheadMillis);
++    default void onUserSeek(long positionMs, double progress, boolean commitPaused) {}
+   }
+ }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/chats/ChatsSettingsEntry.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/chats/ChatsSettingsEntry.kt
 index de8d4b5..89d2ec7 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/chats/ChatsSettingsEntry.kt
@@ -250,7 +281,7 @@ index de8d4b5..89d2ec7 100644
    )
  }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNoteMediaController.kt b/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNoteMediaController.kt
-index 160c011..6d0406f 100644
+index 160c011..880e198 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNoteMediaController.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNoteMediaController.kt
 @@ -184,6 +184,11 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
@@ -265,7 +296,22 @@ index 160c011..6d0406f 100644
    fun startSinglePlaybackForDraft(draftUri: Uri, threadId: Long, progress: Double) {
      startPlayback(PlaybackItem(draftUri, -1, threadId, progress, true))
    }
-@@ -277,13 +282,14 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
+@@ -225,7 +230,13 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
+       return
+     }
+     if (isCurrentTrack(audioSlideUri)) {
+-      mediaController.seekTo((mediaController.duration * progress).toLong())
++      val position = (mediaController.duration * progress).toLong()
++      mediaController.seekTo(position)
++      // The progress timer is stopped while paused.
++      val state = voiceNotePlaybackState.value
++      if (!mediaController.isPlaying && state?.uri == audioSlideUri && position >= 0) {
++        voiceNotePlaybackState.value = state.copy(playheadPositionMillis = position, isPlaying = false)
++      }
+     } else {
+       Log.i(TAG, "Tried to seek $audioSlideUri but currently playing item is ${getCurrentlyPlayingUri()}")
+     }
+@@ -277,13 +288,14 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
  
      if (isCurrentTrack(playbackItem.audioSlideUri)) {
        val duration: Long = mediaController.duration
@@ -281,7 +327,7 @@ index 160c011..6d0406f 100644
          EXTRA_PLAY_SINGLE to playbackItem.singlePlayback
        )
        val requestMetadata = RequestMetadata.Builder().setMediaUri(playbackItem.audioSlideUri).setExtras(extras).build()
-@@ -350,6 +356,7 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
+@@ -350,6 +362,7 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
  
      var EXTRA_THREAD_ID = "voice.note.thread_id"
      var EXTRA_MESSAGE_ID = "voice.note.message_id"
@@ -289,7 +335,16 @@ index 160c011..6d0406f 100644
      var EXTRA_PROGRESS = "voice.note.playhead"
      var EXTRA_PLAY_SINGLE = "voice.note.play.single"
  
-@@ -450,5 +457,5 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
+@@ -367,7 +380,7 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
+         val position = mediaController.currentPosition
+         val duration = mediaController.contentDuration
+         if (previousState != null && position < duration) {
+-          previousState.asPaused()
++          previousState.copy(playheadPositionMillis = position.coerceAtLeast(0), isPlaying = false)
+         } else {
+           VoiceNotePlaybackState.NONE
+         }
+@@ -450,5 +463,5 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
    /**
     * Holder class that contains everything one might need to begin voice note playback. Useful for queueing up items to play when the media controller is being initialized.
     */
@@ -329,10 +384,10 @@ index 894b466..ef72812 100644
              }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
 new file mode 100644
-index 0000000..52aa74e
+index 0000000..de28f65
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
-@@ -0,0 +1,457 @@
+@@ -0,0 +1,462 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ComponentName
@@ -618,6 +673,11 @@ index 0000000..52aa74e
 +  }
 +
 +  @JvmStatic
++  fun userSeek(view: View, positionMs: Long, progress: Double, commitPaused: Boolean) {
++    rows[view]?.playback?.userSeek(positionMs, progress, commitPaused)
++  }
++
++  @JvmStatic
 +  fun unbind(view: View) {
 +    rows.remove(view)?.playback?.unbind()
 +    view.visibility = View.GONE
@@ -791,7 +851,7 @@ index 0000000..52aa74e
 +  }
 +}
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java b/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
-index 7aa2039..37f7327 100644
+index 7aa2039..733f67d 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
 @@ -246,6 +246,8 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
@@ -878,6 +938,20 @@ index 7aa2039..37f7327 100644
    private boolean hasThumbnail(MessageRecord messageRecord) {
      return MessageRecordUtil.hasThumbnail(messageRecord);
    }
+@@ -3212,6 +3234,13 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+       footer.setAudioPlaybackSpeed(speed, isPlaying);
+     }
+ 
++    @Override
++    public void onUserSeek(long positionMs, double progress, boolean commitPaused) {
++      if (transcriptView != null) {
++        AudioTranscription.userSeek(transcriptView, positionMs, progress, commitPaused);
++      }
++    }
++
+     @Override
+     public void onProgressUpdated(long durationMillis, long playheadMillis) {
+       footer.setAudioDuration(durationMillis, playheadMillis);
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt
 new file mode 100644
 index 0000000..d26931b
@@ -1098,10 +1172,10 @@ index 66db8bf..0e8e14f 100644
        }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt
 new file mode 100644
-index 0000000..bb9a092
+index 0000000..e853fea
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,176 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ContextWrapper
@@ -1119,7 +1193,6 @@ index 0000000..bb9a092
 +import android.view.View
 +import android.widget.TextView
 +import androidx.core.view.doOnPreDraw
-+import androidx.core.widget.NestedScrollView
 +import androidx.lifecycle.LifecycleOwner
 +import androidx.lifecycle.Observer
 +import org.thoughtcrime.securesms.R
@@ -1138,7 +1211,8 @@ index 0000000..bb9a092
 +  private val controller = generateSequence(root.context) { (it as? ContextWrapper)?.baseContext }
 +    .filterIsInstance<VoiceNoteMediaControllerOwner>().firstOrNull()?.voiceNoteMediaController
 +  private val plain = root.findViewById<TextView>(R.id.transcript_text)
-+  private val viewport = root.findViewById<NestedScrollView>(R.id.transcript_timeline)
++  private val viewport = root.findViewById<TranscriptScrollView>(R.id.transcript_timeline)
++  private val live = root.findViewById<TextView>(R.id.transcript_live)
 +  private val body = root.findViewById<TextView>(R.id.transcript_segments)
 +  private val observer = Observer<VoiceNotePlaybackState> { update(it) }
 +  private val bold = StyleSpan(Typeface.BOLD)
@@ -1147,6 +1221,34 @@ index 0000000..bb9a092
 +  private var current = -1
 +  private var focused = -1
 +  private var bound = true
++  private var following = true
++  private var lastPosition = 0L
++
++  init {
++    viewport.onBrowse = {
++      following = false
++      live.visibility = View.VISIBLE
++    }
++    live.setOnClickListener {
++      if (bound && canInteract()) follow(lastPosition)
++    }
++  }
++
++  private fun follow(position: Long) {
++    if (!following) viewport.fling(0)
++    following = true
++    live.visibility = View.GONE
++    focused = -1
++    display(position)
++  }
++
++  fun userSeek(positionMs: Long, progress: Double, commitPaused: Boolean) {
++    if (!bound || parts.isEmpty() || !canInteract()) return
++    if (commitPaused && controller?.voiceNotePlaybackState?.value?.uri == uri) {
++      controller.seekToPosition(uri, progress)
++    }
++    follow(positionMs)
++  }
 +
 +  fun bind(segments: List<TranscriptSegment>) {
 +    if (controller == null || segments === parts) return
@@ -1158,12 +1260,16 @@ index 0000000..bb9a092
 +
 +  fun unbind() {
 +    bound = false
++    viewport.onBrowse = null
++    live.setOnClickListener(null)
 +    controller?.voiceNotePlaybackState?.removeObserver(observer)
 +    reset()
 +    parts = emptyList()
 +  }
 +
 +  private fun reset() {
++    following = true
++    live.visibility = View.GONE
 +    viewport.visibility = View.GONE
 +    plain.visibility = View.VISIBLE
 +    body.text = null
@@ -1182,7 +1288,7 @@ index 0000000..bb9a092
 +        // LinkMovementMethod otherwise leaves a stale selection as playback advances.
 +        ((widget as? TextView)?.text as? Spannable)?.let { Selection.removeSelection(it) }
 +        if (!bound || !canInteract()) return
-+        focused = -1
++        follow(segment.startMs)
 +        controller?.playTranscriptSegment(uri, messageId, segment.startMs) ?: return
 +        onJump()
 +      }
@@ -1202,6 +1308,7 @@ index 0000000..bb9a092
 +      text.setSpan(link(part), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 +      start until text.length
 +    }
++    live.setTextColor(plain.textColors)
 +    body.setTextColor(plain.textColors)
 +    body.movementMethod = LinkMovementMethod.getInstance()
 +    body.setText(text, TextView.BufferType.SPANNABLE)
@@ -1215,8 +1322,12 @@ index 0000000..bb9a092
 +      if (ranges.isNotEmpty()) reset()
 +      return
 +    }
++    display(state.playheadPositionMillis)
++  }
++
++  private fun display(position: Long) {
++    lastPosition = position
 +    if (ranges.isEmpty()) show()
-+    val position = state.playheadPositionMillis
 +    val active = parts.activeSegment(position)
 +    val center = if (active >= 0) active else parts.indexOfLast { it.startMs <= position }.coerceAtLeast(0)
 +    if (active == current && center == focused) return
@@ -1228,9 +1339,10 @@ index 0000000..bb9a092
 +      val range = ranges[active]
 +      text.setSpan(bold, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 +    }
++    if (!following) return
 +    // Bold text can wrap differently. Measure after layout, including the first and last segment.
 +    body.doOnPreDraw {
-+      if (body.text !== text || center != focused) return@doOnPreDraw
++      if (!following || body.text !== text || center != focused) return@doOnPreDraw
 +      val layout = body.layout ?: return@doOnPreDraw
 +      val range = ranges[center]
 +      val top = layout.getLineTop(layout.getLineForOffset(range.first))
@@ -1253,6 +1365,48 @@ index 0000000..c4896ce
 +/** A segment owns its start but not its end. No word is highlighted during a gap. */
 +internal fun List<TranscriptSegment>.activeSegment(positionMs: Long): Int =
 +  indexOfLast { positionMs >= it.startMs && positionMs < it.endMs }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptScrollView.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptScrollView.kt
+new file mode 100644
+index 0000000..8895543
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptScrollView.kt
+@@ -0,0 +1,36 @@
++package org.thoughtcrime.securesms.conversation
++
++import android.content.Context
++import android.util.AttributeSet
++import android.view.MotionEvent
++import android.view.ViewConfiguration
++import androidx.core.widget.NestedScrollView
++import kotlin.math.abs
++
++/** Keep vertical drags inside the transcript instead of handing them to the chat list. */
++class TranscriptScrollView(context: Context, attrs: AttributeSet?) : NestedScrollView(context, attrs) {
++  private val slop = ViewConfiguration.get(context).scaledTouchSlop
++  private var downY = 0f
++  private var dragging = false
++  var onBrowse: (() -> Unit)? = null
++
++  init {
++    isNestedScrollingEnabled = false
++  }
++
++  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
++    when (event.actionMasked) {
++      MotionEvent.ACTION_DOWN -> {
++        downY = event.y
++        dragging = false
++        parent.requestDisallowInterceptTouchEvent(true)
++      }
++      MotionEvent.ACTION_MOVE -> if (!dragging && abs(event.y - downY) > slop) {
++        dragging = true
++        onBrowse?.invoke()
++      }
++      MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> parent.requestDisallowInterceptTouchEvent(false)
++    }
++    return super.dispatchTouchEvent(event)
++  }
++}
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt
 new file mode 100644
 index 0000000..c99474e
@@ -1520,10 +1674,10 @@ index 033a49c..6fa037c 100644
    var messageLedBlinkPattern: String by stringValue(MESSAGE_LED_BLINK_PATTERN, "500,2000")
 diff --git a/app/src/main/res/layout/audio_transcript.xml b/app/src/main/res/layout/audio_transcript.xml
 new file mode 100644
-index 0000000..cdb25a1
+index 0000000..49e7435
 --- /dev/null
 +++ b/app/src/main/res/layout/audio_transcript.xml
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,68 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
 +    android:layout_width="match_parent"
@@ -1545,7 +1699,7 @@ index 0000000..cdb25a1
 +        android:layout_height="wrap_content"
 +        android:paddingBottom="4dp" />
 +
-+    <androidx.core.widget.NestedScrollView
++    <org.thoughtcrime.securesms.conversation.TranscriptScrollView
 +        android:id="@+id/transcript_timeline"
 +        android:layout_width="match_parent"
 +        android:layout_height="216dp"
@@ -1559,17 +1713,38 @@ index 0000000..cdb25a1
 +            android:layout_height="wrap_content"
 +            android:paddingTop="108dp"
 +            android:paddingBottom="108dp" />
-+    </androidx.core.widget.NestedScrollView>
++    </org.thoughtcrime.securesms.conversation.TranscriptScrollView>
 +
-+    <TextView
-+        android:id="@+id/transcript_details"
-+        android:layout_width="wrap_content"
++    <LinearLayout
++        android:layout_width="match_parent"
 +        android:layout_height="wrap_content"
-+        android:minHeight="40dp"
 +        android:gravity="center_vertical"
-+        android:text="@string/audio_transcribe_details"
-+        android:textStyle="bold"
-+        android:background="?attr/selectableItemBackground" />
++        android:orientation="horizontal">
++
++        <TextView
++            android:id="@+id/transcript_details"
++            android:layout_width="0dp"
++            android:layout_weight="1"
++            android:layout_height="wrap_content"
++            android:minHeight="40dp"
++            android:gravity="center_vertical"
++            android:text="@string/audio_transcribe_details"
++            android:textStyle="bold"
++            android:background="?attr/selectableItemBackground" />
++
++        <TextView
++            android:id="@+id/transcript_live"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:minHeight="48dp"
++            android:minWidth="64dp"
++            android:gravity="center"
++            android:text="@string/transcript_live"
++            android:contentDescription="@string/transcript_follow"
++            android:textStyle="bold"
++            android:background="?attr/selectableItemBackground"
++            android:visibility="gone" />
++    </LinearLayout>
 +</LinearLayout>
 diff --git a/app/src/main/res/layout/conversation_item_received_multimedia.xml b/app/src/main/res/layout/conversation_item_received_multimedia.xml
 index a16d474..357aa03 100644
@@ -1698,10 +1873,10 @@ index 457db95..fbf4f20 100644
                  android:layout_width="match_parent"
 diff --git a/app/src/main/res/values-de/audio_transcription.xml b/app/src/main/res/values-de/audio_transcription.xml
 new file mode 100644
-index 0000000..a9179fd
+index 0000000..2723141
 --- /dev/null
 +++ b/app/src/main/res/values-de/audio_transcription.xml
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,27 @@
 +<resources>
 +    <string name="audio_transcribe">Transkribieren</string>
 +    <string name="audio_transcribe_choose">Welche App soll die Aufnahme erhalten? Sie kann eine Kopie behalten.</string>
@@ -1726,13 +1901,15 @@ index 0000000..a9179fd
 +    <string name="transcript_off">Aus</string>
 +    <string name="transcript_consent">Welche App darf heruntergeladene Sprachnachrichten aus angenommenen Chats automatisch erhalten? Sie kann Aufnahmen speichern oder hochladen.</string>
 +    <string name="transcript_error">Zugriff auf das Transkript fehlgeschlagen.</string>
++    <string name="transcript_live">Live</string>
++    <string name="transcript_follow">Zur aktuellen Abspielposition</string>
 +</resources>
 diff --git a/app/src/main/res/values/audio_transcription.xml b/app/src/main/res/values/audio_transcription.xml
 new file mode 100644
-index 0000000..24d210d
+index 0000000..a1e8be1
 --- /dev/null
 +++ b/app/src/main/res/values/audio_transcription.xml
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,27 @@
 +<resources>
 +    <string name="audio_transcribe">Transcribe</string>
 +    <string name="audio_transcribe_choose">Which app should receive this audio? It may keep a copy.</string>
@@ -1757,6 +1934,8 @@ index 0000000..24d210d
 +    <string name="transcript_off">Off</string>
 +    <string name="transcript_consent">Which app may automatically receive downloaded voice messages from accepted chats? It may keep or upload recordings.</string>
 +    <string name="transcript_error">Could not access the transcript.</string>
++    <string name="transcript_live">Live</string>
++    <string name="transcript_follow">Return to playback position</string>
 +</resources>
 diff --git a/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptPositionTest.kt b/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptPositionTest.kt
 new file mode 100644
