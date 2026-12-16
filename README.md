@@ -103,8 +103,12 @@ that can copy ignored files, including private keys, into the Nix store.
 The flake offers the public [signal cache](https://app.cachix.org/cache/signal).
 Accept its settings if you trust the cache and your Nix daemon permits it.
 CI reads from the cache on fresh builds. To populate it, set the repository
-secret `CACHIX_AUTH_TOKEN` to a write token scoped to `signal`. Only pushes to
-`main` upload the Maven repository. The APK and Android SDK stay out of Cachix.
+secret `CACHIX_AUTH_TOKEN` to a write token scoped to `signal`. On pushes to
+`main`, Cachix automatically uploads Nix build outputs as they finish.
+This can include the unsigned APK and Android SDK components. Check
+[Android SDK redistribution terms](https://developer.android.com/studio)
+before publishing these outputs. Pull requests and manual builds only read
+from the cache. Signing runs separately without Cachix.
 
 On a cold cache the first build runs Gradle twice. The network-enabled step collects a
 hash-pinned Maven repository. The APK step uses that repository offline.
