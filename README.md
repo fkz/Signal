@@ -83,7 +83,7 @@ that can copy ignored files, including private keys, into the Nix store.
 
 The first build runs Gradle twice. The network-enabled step collects a
 hash-pinned Maven repository. The APK step uses that repository offline.
-After an upstream update, refresh the source hash in `flake.nix`, check the
+After an upstream update, refresh the source hash on line four of `upstream.lock`, check the
 Gradle URL and checksum against the wrapper patch, then refresh the Maven
 hash with `nix build .#deps` and verify the full build.
 
@@ -159,7 +159,7 @@ The [Codex update skill](.agents/skills/signal-update/SKILL.md) checks stable re
 python3 .agents/skills/signal-update/scripts/check.py upstream.lock
 ```
 
-[upstream.lock](upstream.lock) records the release tag, full upstream commit ID and fork revision (1–99), one per line. The first build used [v8.39.2](https://github.com/signalapp/Signal-Android/releases/tag/v8.39.2) at [a012ce59](https://github.com/signalapp/Signal-Android/commit/a012ce59ad3838d4fa90c0e899cf4c59774abb6f). Resolve annotated tags in the upstream checkout with `git rev-parse 'v8.39.2^{commit}'`.
+[upstream.lock](upstream.lock) records the release tag, full upstream commit ID, fork revision (1–99) and Nix source hash (SHA-256 in SRI format, including Git metadata), one per line. The first build used [v8.39.2](https://github.com/signalapp/Signal-Android/releases/tag/v8.39.2) at [a012ce59](https://github.com/signalapp/Signal-Android/commit/a012ce59ad3838d4fa90c0e899cf4c59774abb6f). Resolve annotated tags in the upstream checkout with `git rev-parse 'v8.39.2^{commit}'`.
 
 1. Increment the revision for changes on the same base. Reset it to 1 on a new base only if the Android version code increases. The formula is `canonicalVersionCode × 100 + revision`.
 2. Run `scripts/prepare.sh` to apply patches in filename order. A moved tag, version mismatch or patch conflict stops the build. Refresh patches in a clean checkout. If Gradle changes, update the checksum patch using the official SHA-256 digest for that distribution.

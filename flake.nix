@@ -22,7 +22,7 @@
         inherit tag;
         leaveDotGit = true;
         fetchSubmodules = false;
-        hash = "sha256-5Lc9dmfxoj8ANrmkodK74achKg8Zu4n89Xzsvd3P/a4=";
+        hash = builtins.elemAt pin 3;
       };
       distribution = pkgs.fetchurl {
         url = "https://services.gradle.org/distributions/gradle-9.6.0-all.zip";
