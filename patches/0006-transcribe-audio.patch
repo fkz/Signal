@@ -249,12 +249,90 @@ index de8d4b5..89d2ec7 100644
 +    }
    )
  }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNoteMediaController.kt b/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNoteMediaController.kt
+index 160c011..6d0406f 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNoteMediaController.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNoteMediaController.kt
+@@ -184,6 +184,11 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
+     startPlayback(PlaybackItem(audioSlideUri, messageId, -1, progress, true))
+   }
+ 
++  /** Segment timestamps are absolute, even when the new track has no known duration yet. */
++  fun playTranscriptSegment(uri: Uri, messageId: Long, startMs: Long) {
++    startPlayback(PlaybackItem(uri, messageId, -1, 0.0, singlePlayback = true, startMs = startMs))
++  }
++
+   fun startSinglePlaybackForDraft(draftUri: Uri, threadId: Long, progress: Double) {
+     startPlayback(PlaybackItem(draftUri, -1, threadId, progress, true))
+   }
+@@ -277,13 +282,14 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
+ 
+     if (isCurrentTrack(playbackItem.audioSlideUri)) {
+       val duration: Long = mediaController.duration
+-      mediaController.seekTo((duration * playbackItem.progress).toLong())
++      mediaController.seekTo(playbackItem.startMs ?: (duration * playbackItem.progress).toLong())
+       mediaController.play()
+     } else {
+       val extras = bundleOf(
+         EXTRA_MESSAGE_ID to playbackItem.messageId,
+         EXTRA_THREAD_ID to playbackItem.threadId,
+         EXTRA_PROGRESS to playbackItem.progress,
++        EXTRA_START_MS to (playbackItem.startMs ?: -1L),
+         EXTRA_PLAY_SINGLE to playbackItem.singlePlayback
+       )
+       val requestMetadata = RequestMetadata.Builder().setMediaUri(playbackItem.audioSlideUri).setExtras(extras).build()
+@@ -350,6 +356,7 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
+ 
+     var EXTRA_THREAD_ID = "voice.note.thread_id"
+     var EXTRA_MESSAGE_ID = "voice.note.message_id"
++    const val EXTRA_START_MS = "voice.note.start_ms"
+     var EXTRA_PROGRESS = "voice.note.playhead"
+     var EXTRA_PLAY_SINGLE = "voice.note.play.single"
+ 
+@@ -450,5 +457,5 @@ class VoiceNoteMediaController(val activity: FragmentActivity, private var postp
+   /**
+    * Holder class that contains everything one might need to begin voice note playback. Useful for queueing up items to play when the media controller is being initialized.
+    */
+-  data class PlaybackItem(val audioSlideUri: Uri, val messageId: Long, val threadId: Long, val progress: Double, val singlePlayback: Boolean)
++  data class PlaybackItem(val audioSlideUri: Uri, val messageId: Long, val threadId: Long, val progress: Double, val singlePlayback: Boolean, val startMs: Long? = null)
+ }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNotePlayerCallback.kt b/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNotePlayerCallback.kt
+index 894b466..ef72812 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNotePlayerCallback.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/voice/VoiceNotePlayerCallback.kt
+@@ -129,6 +129,8 @@ class VoiceNotePlayerCallback(val context: Context, val player: VoiceNotePlayer)
+     val messageId = extras.getLong(VoiceNoteMediaController.EXTRA_MESSAGE_ID)
+     val threadId = extras.getLong(VoiceNoteMediaController.EXTRA_THREAD_ID)
+     val progress = extras.getDouble(VoiceNoteMediaController.EXTRA_PROGRESS, 0.0)
++    val startMs = extras.getLong(VoiceNoteMediaController.EXTRA_START_MS, -1L).takeIf { it >= 0 }
++    fun startPosition() = startMs ?: (player.duration * progress).toLong()
+     val singlePlayback = extras.getBoolean(VoiceNoteMediaController.EXTRA_PLAY_SINGLE, false)
+     canLoadMore = false
+     latestUri = uri
+@@ -155,7 +157,7 @@ class VoiceNotePlayerCallback(val context: Context, val player: VoiceNotePlayer)
+             if (timeline.windowCount >= window) {
+               player.playWhenReady = false
+               player.playbackParameters = PlaybackParameters(DEFAULT_PLAYBACK_SPEED)
+-              player.seekTo(window, (player.duration * progress).toLong())
++              player.seekTo(window, startPosition())
+               player.playWhenReady = true
+               player.removeListener(this)
+             }
+@@ -165,7 +167,7 @@ class VoiceNotePlayerCallback(val context: Context, val player: VoiceNotePlayer)
+           object : Player.Listener {
+             override fun onPlaybackStateChanged(playbackState: Int) {
+               if (playbackState == Player.STATE_READY) {
+-                player.seekTo(window, (player.duration * progress).toLong())
++                player.seekTo(window, startPosition())
+                 player.removeListener(this)
+               }
+             }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
 new file mode 100644
-index 0000000..8f2ef4c
+index 0000000..52aa74e
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,457 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ComponentName
@@ -262,7 +340,10 @@ index 0000000..8f2ef4c
 +import android.content.Intent
 +import android.content.res.ColorStateList
 +import android.os.SystemClock
++import android.text.SpannableStringBuilder
++import android.text.Spanned
 +import android.text.format.DateUtils
++import android.text.method.LinkMovementMethod
 +import android.view.View
 +import android.widget.TextView
 +import android.widget.Toast
@@ -306,6 +387,7 @@ index 0000000..8f2ef4c
 +  private data class Row(
 +    val key: Key,
 +    val saved: AudioTranscript?,
++    val playback: TranscriptPlayback,
 +    val canOpenDetails: () -> Boolean,
 +    val passthroughClick: View.OnClickListener
 +  )
@@ -510,8 +592,11 @@ index 0000000..8f2ef4c
 +    canOpenDetails: () -> Boolean,
 +    passthroughClick: View.OnClickListener
 +  ) {
-+    val key = key(record, audio(record) ?: return)
-+    val row = Row(key, null, canOpenDetails, passthroughClick)
++    val slide = audio(record) ?: return
++    val key = key(record, slide)
++    rows[view]?.playback?.unbind()
++    val playback = TranscriptPlayback(view, owner, checkNotNull(slide.uri), record.id, canOpenDetails)
++    val row = Row(key, null, playback, canOpenDetails, passthroughClick)
 +    rows[view] = row
 +    view.findViewById<TextView>(R.id.transcript_text).setTextColor(colors)
 +    render(view, row)
@@ -534,7 +619,7 @@ index 0000000..8f2ef4c
 +
 +  @JvmStatic
 +  fun unbind(view: View) {
-+    rows.remove(view)
++    rows.remove(view)?.playback?.unbind()
 +    view.visibility = View.GONE
 +    view.findViewById<TextView>(R.id.transcript_text).text = null
 +    view.findViewById<View>(R.id.transcript_details).setOnClickListener(null)
@@ -550,23 +635,25 @@ index 0000000..8f2ef4c
 +    val details = view.findViewById<TextView>(R.id.transcript_details)
 +    details.setTextColor(body.textColors)
 +    val transcript = row.saved
++    row.playback.bind(if (preview == null) transcript?.segments.orEmpty() else emptyList())
 +    details.visibility = if (preview == null && transcript != null) View.VISIBLE else View.GONE
 +    details.setOnClickListener {
 +      if (transcript != null && row.canOpenDetails()) {
-+        showDetails(view, transcript)
++        showDetails(view, transcript, row.playback)
 +      } else {
 +        row.passthroughClick.onClick(it)
 +      }
 +    }
 +  }
 +
-+  private fun showDetails(view: View, transcript: AudioTranscript) {
++  private fun showDetails(view: View, transcript: AudioTranscript, playback: TranscriptPlayback) {
 +    val context = view.context
 +    val unknown = context.getString(R.string.audio_transcribe_unknown)
 +    fun time(ms: Long) = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
 +    val providerLine = listOf(transcript.providerLabel, transcript.providerVersion).filter { it.isNotBlank() }.joinToString(" ")
 +    val engineSummary = listOf(transcript.engineId.ifBlank { unknown }, transcript.engineVersion).filter { it.isNotBlank() }.joinToString(" ")
-+    val message = buildString {
++    var dismiss: (() -> Unit)? = null
++    val message = SpannableStringBuilder().apply {
 +      appendLine(providerLine)
 +      appendLine(transcript.providerPackage)
 +      appendLine(DateFormat.getDateTimeInstance().format(Date(transcript.completedAtMs)))
@@ -574,7 +661,12 @@ index 0000000..8f2ef4c
 +      appendLine(context.getString(R.string.audio_transcribe_engine, engineSummary))
 +      append(context.getString(R.string.audio_transcribe_model_name, transcript.modelName ?: unknown))
 +      for (segment in transcript.segments) {
-+        append("\n\n${time(segment.startMs)} – ${time(segment.endMs)}\n${segment.text}")
++        append("\n\n")
++        val start = length
++        append("${time(segment.startMs)} – ${time(segment.endMs)}\n${segment.text}")
++        if (playback.canSeek) {
++          setSpan(playback.link(segment) { dismiss?.invoke() }, start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
++        }
 +      }
 +    }
 +    val dialog = MaterialAlertDialogBuilder(context)
@@ -585,7 +677,14 @@ index 0000000..8f2ef4c
 +      }
 +      .setPositiveButton(android.R.string.ok, null)
 +      .show()
-+    dialog.findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
++    dismiss = { dialog.dismiss() }
++    dialog.findViewById<TextView>(android.R.id.message)?.apply {
++      if (playback.canSeek && transcript.segments.isNotEmpty()) {
++        movementMethod = LinkMovementMethod.getInstance()
++      } else {
++        setTextIsSelectable(true)
++      }
++    }
 +  }
 +
 +  private fun refresh(key: Key, result: AudioTranscript? = null, clear: Boolean = false) {
@@ -997,6 +1096,159 @@ index 66db8bf..0e8e14f 100644
        if (shareableSlide(conversationMessage.messageRecord) != null) {
          add(CoreUiR.drawable.symbol_share_android_24, R.string.MediaPreviewFragment_share, ReactionAction.SHARE)
        }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt
+new file mode 100644
+index 0000000..6e99fcd
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPlayback.kt
+@@ -0,0 +1,134 @@
++package org.thoughtcrime.securesms.conversation
++
++import android.content.ContextWrapper
++import android.graphics.Typeface
++import android.net.Uri
++import android.text.Spannable
++import android.text.SpannableStringBuilder
++import android.text.Spanned
++import android.text.TextPaint
++import android.text.format.DateUtils
++import android.text.method.LinkMovementMethod
++import android.text.style.ClickableSpan
++import android.text.style.StyleSpan
++import android.view.View
++import android.widget.TextView
++import androidx.core.view.doOnPreDraw
++import androidx.core.widget.NestedScrollView
++import androidx.lifecycle.LifecycleOwner
++import androidx.lifecycle.Observer
++import org.thoughtcrime.securesms.R
++import org.thoughtcrime.securesms.components.voice.VoiceNoteMediaControllerOwner
++import org.thoughtcrime.securesms.components.voice.VoiceNotePlaybackState
++import org.thoughtcrime.securesms.database.TranscriptSegment
++
++/** A single binding of a recycled conversation row. Only format the timeline for the playing clip. */
++internal class TranscriptPlayback(
++  root: View,
++  private val owner: LifecycleOwner,
++  private val uri: Uri,
++  private val messageId: Long,
++  private val canInteract: () -> Boolean
++) {
++  private val controller = generateSequence(root.context) { (it as? ContextWrapper)?.baseContext }
++    .filterIsInstance<VoiceNoteMediaControllerOwner>().firstOrNull()?.voiceNoteMediaController
++  private val plain = root.findViewById<TextView>(R.id.transcript_text)
++  private val viewport = root.findViewById<NestedScrollView>(R.id.transcript_timeline)
++  private val body = root.findViewById<TextView>(R.id.transcript_segments)
++  private val observer = Observer<VoiceNotePlaybackState> { update(it) }
++  private val bold = StyleSpan(Typeface.BOLD)
++  private var parts = emptyList<TranscriptSegment>()
++  private var ranges = emptyList<IntRange>()
++  private var current = -1
++  private var focused = -1
++  private var bound = true
++
++  fun bind(segments: List<TranscriptSegment>) {
++    if (controller == null || segments === parts) return
++    controller.voiceNotePlaybackState.removeObserver(observer)
++    reset()
++    parts = segments
++    if (segments.isNotEmpty()) controller.voiceNotePlaybackState.observe(owner, observer)
++  }
++
++  fun unbind() {
++    bound = false
++    controller?.voiceNotePlaybackState?.removeObserver(observer)
++    reset()
++    parts = emptyList()
++  }
++
++  private fun reset() {
++    viewport.visibility = View.GONE
++    plain.visibility = View.VISIBLE
++    body.text = null
++    ranges = emptyList()
++    current = -1
++    focused = -1
++  }
++
++  fun link(segment: TranscriptSegment, onJump: () -> Unit = {}): ClickableSpan {
++    return object : ClickableSpan() {
++      override fun updateDrawState(ds: TextPaint) {
++        ds.isUnderlineText = false
++      }
++
++      override fun onClick(widget: View) {
++        if (!bound || !canInteract()) return
++        controller?.playTranscriptSegment(uri, messageId, segment.startMs) ?: return
++        onJump()
++      }
++    }
++  }
++
++  val canSeek: Boolean get() = controller != null
++
++  private fun show() {
++    val text = SpannableStringBuilder()
++    ranges = parts.map { part ->
++      if (text.isNotEmpty()) text.append("\n\n")
++      val start = text.length
++      text.append(DateUtils.formatElapsedTime(part.startMs / 1000))
++        .append(" – ").append(DateUtils.formatElapsedTime(part.endMs / 1000))
++        .append("\n").append(part.text)
++      text.setSpan(link(part), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
++      start until text.length
++    }
++    body.setTextColor(plain.textColors)
++    body.movementMethod = LinkMovementMethod.getInstance()
++    body.setText(text, TextView.BufferType.SPANNABLE)
++    plain.visibility = View.GONE
++    viewport.visibility = View.VISIBLE
++  }
++
++  private fun update(state: VoiceNotePlaybackState) {
++    val clip = state.clipType as? VoiceNotePlaybackState.ClipType.Message
++    if (state.uri != uri || clip?.messageId != messageId || state.isAutoReset || !canInteract()) {
++      if (ranges.isNotEmpty()) reset()
++      return
++    }
++    if (ranges.isEmpty()) show()
++    val position = state.playheadPositionMillis
++    val active = parts.activeSegment(position)
++    val center = if (active >= 0) active else parts.indexOfLast { it.startMs <= position }.coerceAtLeast(0)
++    if (active == current && center == focused) return
++    current = active
++    focused = center
++    val text = body.text as Spannable
++    text.removeSpan(bold)
++    if (active >= 0) {
++      val range = ranges[active]
++      text.setSpan(bold, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
++    }
++    // Bold text can wrap differently. Measure after layout, including the first and last segment.
++    body.doOnPreDraw {
++      if (body.text !== text || center != focused) return@doOnPreDraw
++      val layout = body.layout ?: return@doOnPreDraw
++      val range = ranges[center]
++      val top = layout.getLineTop(layout.getLineForOffset(range.first))
++      val bottom = layout.getLineBottom(layout.getLineForOffset(range.last))
++      val offset = if (bottom - top > viewport.height) top else (top + bottom - viewport.height) / 2
++      viewport.scrollTo(0, body.totalPaddingTop + offset)
++    }
++  }
++}
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPosition.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPosition.kt
+new file mode 100644
+index 0000000..c4896ce
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptPosition.kt
+@@ -0,0 +1,7 @@
++package org.thoughtcrime.securesms.conversation
++
++import org.thoughtcrime.securesms.database.TranscriptSegment
++
++/** A segment owns its start but not its end. No word is highlighted during a gap. */
++internal fun List<TranscriptSegment>.activeSegment(positionMs: Long): Int =
++  indexOfLast { positionMs >= it.startMs && positionMs < it.endMs }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt
 new file mode 100644
 index 0000000..c99474e
@@ -1264,10 +1516,10 @@ index 033a49c..6fa037c 100644
    var messageLedBlinkPattern: String by stringValue(MESSAGE_LED_BLINK_PATTERN, "500,2000")
 diff --git a/app/src/main/res/layout/audio_transcript.xml b/app/src/main/res/layout/audio_transcript.xml
 new file mode 100644
-index 0000000..e0035ea
+index 0000000..cdb25a1
 --- /dev/null
 +++ b/app/src/main/res/layout/audio_transcript.xml
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,47 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
 +    android:layout_width="match_parent"
@@ -1288,6 +1540,22 @@ index 0000000..e0035ea
 +        android:layout_width="match_parent"
 +        android:layout_height="wrap_content"
 +        android:paddingBottom="4dp" />
++
++    <androidx.core.widget.NestedScrollView
++        android:id="@+id/transcript_timeline"
++        android:layout_width="match_parent"
++        android:layout_height="216dp"
++        android:overScrollMode="never"
++        android:visibility="gone">
++
++        <TextView
++            android:id="@+id/transcript_segments"
++            style="@style/Signal.Text.Body"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:paddingTop="108dp"
++            android:paddingBottom="108dp" />
++    </androidx.core.widget.NestedScrollView>
 +
 +    <TextView
 +        android:id="@+id/transcript_details"
@@ -1486,6 +1754,41 @@ index 0000000..24d210d
 +    <string name="transcript_consent">Which app may automatically receive downloaded voice messages from accepted chats? It may keep or upload recordings.</string>
 +    <string name="transcript_error">Could not access the transcript.</string>
 +</resources>
+diff --git a/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptPositionTest.kt b/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptPositionTest.kt
+new file mode 100644
+index 0000000..a79d728
+--- /dev/null
++++ b/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptPositionTest.kt
+@@ -0,0 +1,29 @@
++package org.thoughtcrime.securesms.conversation
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++import org.thoughtcrime.securesms.database.TranscriptSegment
++
++class TranscriptPositionTest {
++  private val segments = listOf(
++    TranscriptSegment(100, 550, "first"),
++    TranscriptSegment(550, 901, "second"),
++    TranscriptSegment(1200, 1700, "last")
++  )
++
++  @Test
++  fun followsExactBoundariesInBothDirections() {
++    assertEquals(0, segments.activeSegment(100))
++    assertEquals(1, segments.activeSegment(550))
++    assertEquals(2, segments.activeSegment(1699))
++    assertEquals(0, segments.activeSegment(549))
++  }
++
++  @Test
++  fun noHighlightDuringSilenceOrWithoutTimings() {
++    for (time in listOf(0L, 901L, 1199L, 1700L)) {
++      assertEquals(-1, segments.activeSegment(time))
++    }
++    assertEquals(-1, emptyList<TranscriptSegment>().activeSegment(42))
++  }
++}
 diff --git a/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptionRpcTest.kt b/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptionRpcTest.kt
 new file mode 100644
 index 0000000..55bfd21

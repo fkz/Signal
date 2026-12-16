@@ -42,7 +42,10 @@ media and backfill jobs are excluded. Turning the setting off prevents queued
 automatic requests from starting. It cannot revoke audio already shared.
 
 Tap **Transcript details** for the provider, engine and timed segments when
-available. The standard does not identify the exact model. Missing metadata
+available. Tap a timestamp or its text in the details to play from that point.
+During playback the current segment is centered and bold under the player.
+Tap another segment to seek. Pausing keeps the timeline visible. Recordings
+without timed segments keep the plain transcript. The standard does not identify the exact model. Missing metadata
 is never inferred from an engine name. A new successful run replaces the prior result.
 
 The final transcript stays in the local SQLCipher database. It does not replace
