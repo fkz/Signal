@@ -81,7 +81,16 @@
         name = "signal-maven-${tag}";
         outputHashMode = "recursive";
         outputHash = "sha256-edblxkyggxWUoUZ6UjNiq3rhdwpykY0a7qObUUysc5E=";
-        setup = "";
+        setup = ''
+          # Prefer the Google-hosted Central mirror on shared CI runners.
+          # Keep the upstream repositories as fallbacks and verify the full output.
+          for file in work/{,build-logic/}{settings,build}.gradle.kts work/wire-handler/lib/build.gradle.kts; do
+            substituteInPlace "$file" --replace-fail 'mavenCentral()' \
+              'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              mavenCentral()'
+          done
+          echo 'org.gradle.logging.level=info' >> "$GRADLE_USER_HOME/gradle.properties"
+        '';
         install = ''
           mkdir -p "$out"
           cd "$GRADLE_USER_HOME/caches/modules-2/files-2.1"
