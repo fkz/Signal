@@ -18,6 +18,30 @@ BACC588E78F6BA9EE14C61C58FF6E125F2B0C4971AE7509E01F571B1D9F4A2E3
 
 The repository serves up to three approved versions. The APK certificate stays the same across updates. F-Droid checks for updates according to your client settings.
 
+## Transcribe an audio message
+
+Install a provider for the [Open Transcribe API](https://github.com/23rd/Scrib/blob/master/CONTRACT.md)
+and set up a local model. In Anti-Vocale, enable **Settings → Automation → Open Transcribe API**.
+Long press a downloaded audio message, select **Transcribe** and choose a trusted app.
+That app receives the recording and may retain its own copy or transcript.
+View-once messages are excluded. The indicator and optional partial text appear
+under the player. Leaving the conversation cancels unfinished work.
+Tap **Transcript details** for the provider, engine and timed segments when
+available. The standard does not identify the exact model. Missing metadata
+is never inferred from an engine name. A new successful run replaces the prior result.
+
+The final transcript stays in the local SQLCipher database. It does not replace
+the body or caption and is not sent to chat participants. The provider's
+history is independent. Local transcript data is excluded from the legacy
+backup export and has no field in the standard Signal chat backup.
+
+Patch 0006 creates the fork-only table `fkz_audio_transcript` on opening the
+primary database. It leaves Signal's database version, migrations and message
+protobuf unchanged. Foreign keys remove the row when either the message or
+the attachment is deleted. When updating upstream, check for changes to those
+tables and backup handling. Test the schema after preparing the source with
+`python3 tests/test_audio_transcript.py`.
+
 ## Linked devices in contact profiles
 
 Open a one-to-one chat and tap the contact's name. The profile shows how many linked devices this app knows about, excluding the primary device. The count comes from local Signal sessions and may lag behind device changes. A zero means there are no known secondary sessions. The row stays hidden for groups, Note to Self, release notes, unregistered contacts and unavailable addresses.

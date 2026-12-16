@@ -1,0 +1,1085 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index aac94f7..c129aa0 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -244,6 +244,7 @@ android {
+   }
+ 
+   buildFeatures {
++    aidl = true
+     buildConfig = true
+     viewBinding = true
+     compose = true
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index f21cb66..3532054 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -74,6 +74,9 @@
+     <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
+ 
+     <queries>
++        <intent>
++            <action android:name="org.opentranscribe.api.ITranscriptionService" />
++        </intent>
+         <!-- For checking whether Play Store is enabled. -->
+         <package android:name="com.android.vending" />
+     </queries>
+diff --git a/app/src/main/aidl/org/opentranscribe/api/ErrorType.aidl b/app/src/main/aidl/org/opentranscribe/api/ErrorType.aidl
+new file mode 100644
+index 0000000..e0fb444
+--- /dev/null
++++ b/app/src/main/aidl/org/opentranscribe/api/ErrorType.aidl
+@@ -0,0 +1,9 @@
++package org.opentranscribe.api;
++
++enum ErrorType {
++    MODEL_NOT_AVAILABLE,
++    DECODE_FAILED,
++    UNSUPPORTED_LANGUAGE,
++    UNEXPECTED,
++    CANCELLED,
++}
+diff --git a/app/src/main/aidl/org/opentranscribe/api/ITranscriptionCallback.aidl b/app/src/main/aidl/org/opentranscribe/api/ITranscriptionCallback.aidl
+new file mode 100644
+index 0000000..674db59
+--- /dev/null
++++ b/app/src/main/aidl/org/opentranscribe/api/ITranscriptionCallback.aidl
+@@ -0,0 +1,10 @@
++package org.opentranscribe.api;
++
++import org.opentranscribe.api.TranscriptionError;
++
++oneway interface ITranscriptionCallback {
++    void onTranscriptionProgress(String text);
++    void onTranscriptionResult(String text);
++    void onTranscriptionSegment(long startMs, long endMs, String text);
++    void onTranscriptionError(in TranscriptionError error);
++}
+diff --git a/app/src/main/aidl/org/opentranscribe/api/ITranscriptionService.aidl b/app/src/main/aidl/org/opentranscribe/api/ITranscriptionService.aidl
+new file mode 100644
+index 0000000..6278e97
+--- /dev/null
++++ b/app/src/main/aidl/org/opentranscribe/api/ITranscriptionService.aidl
+@@ -0,0 +1,19 @@
++package org.opentranscribe.api;
++
++import org.opentranscribe.api.ITranscriptionCallback;
++import org.opentranscribe.api.ITranscriptionSession;
++import org.opentranscribe.api.ITranscriptionStream;
++import org.opentranscribe.api.StreamRequest;
++import org.opentranscribe.api.TranscriberCapabilities;
++import org.opentranscribe.api.TranscriptionRequest;
++
++interface ITranscriptionService {
++    TranscriberCapabilities getCapabilities();
++    ITranscriptionSession transcribe(
++        in ParcelFileDescriptor audio,
++        in TranscriptionRequest request,
++        ITranscriptionCallback callback);
++    ITranscriptionStream openStream(
++        in StreamRequest request,
++        ITranscriptionCallback callback);
++}
+diff --git a/app/src/main/aidl/org/opentranscribe/api/ITranscriptionSession.aidl b/app/src/main/aidl/org/opentranscribe/api/ITranscriptionSession.aidl
+new file mode 100644
+index 0000000..f351473
+--- /dev/null
++++ b/app/src/main/aidl/org/opentranscribe/api/ITranscriptionSession.aidl
+@@ -0,0 +1,5 @@
++package org.opentranscribe.api;
++
++oneway interface ITranscriptionSession {
++    void cancel();
++}
+diff --git a/app/src/main/aidl/org/opentranscribe/api/ITranscriptionStream.aidl b/app/src/main/aidl/org/opentranscribe/api/ITranscriptionStream.aidl
+new file mode 100644
+index 0000000..9a5bb01
+--- /dev/null
++++ b/app/src/main/aidl/org/opentranscribe/api/ITranscriptionStream.aidl
+@@ -0,0 +1,7 @@
++package org.opentranscribe.api;
++
++interface ITranscriptionStream {
++    void write(in byte[] pcm, int length);
++    oneway void endOfStream();
++    oneway void cancel();
++}
+diff --git a/app/src/main/aidl/org/opentranscribe/api/StreamRequest.aidl b/app/src/main/aidl/org/opentranscribe/api/StreamRequest.aidl
+new file mode 100644
+index 0000000..152eeed
+--- /dev/null
++++ b/app/src/main/aidl/org/opentranscribe/api/StreamRequest.aidl
+@@ -0,0 +1,8 @@
++package org.opentranscribe.api;
++
++parcelable StreamRequest {
++    @nullable String languageHint;
++    int sampleRate;
++    int channels;
++    int maxSegmentDurationMs;
++}
+diff --git a/app/src/main/aidl/org/opentranscribe/api/TranscriberCapabilities.aidl b/app/src/main/aidl/org/opentranscribe/api/TranscriberCapabilities.aidl
+new file mode 100644
+index 0000000..6914933
+--- /dev/null
++++ b/app/src/main/aidl/org/opentranscribe/api/TranscriberCapabilities.aidl
+@@ -0,0 +1,12 @@
++package org.opentranscribe.api;
++
++parcelable TranscriberCapabilities {
++    int contractVersion;
++    @nullable String engineId;
++    @nullable String engineVersion;
++    @nullable String[] supportedLanguages;
++    boolean autoDetectLanguage;
++    boolean cancellable;
++    boolean modelReady;
++    boolean streaming;
++}
+diff --git a/app/src/main/aidl/org/opentranscribe/api/TranscriptionError.aidl b/app/src/main/aidl/org/opentranscribe/api/TranscriptionError.aidl
+new file mode 100644
+index 0000000..d5431d3
+--- /dev/null
++++ b/app/src/main/aidl/org/opentranscribe/api/TranscriptionError.aidl
+@@ -0,0 +1,9 @@
++package org.opentranscribe.api;
++
++import org.opentranscribe.api.ErrorType;
++
++parcelable TranscriptionError {
++    ErrorType type;
++    @nullable String language;
++    @nullable String message;
++}
+diff --git a/app/src/main/aidl/org/opentranscribe/api/TranscriptionRequest.aidl b/app/src/main/aidl/org/opentranscribe/api/TranscriptionRequest.aidl
+new file mode 100644
+index 0000000..c00ea53
+--- /dev/null
++++ b/app/src/main/aidl/org/opentranscribe/api/TranscriptionRequest.aidl
+@@ -0,0 +1,9 @@
++package org.opentranscribe.api;
++
++parcelable TranscriptionRequest {
++    @nullable String fileName;
++    @nullable String mimeType;
++    @nullable String languageHint;
++    long startMs;
++    long endMs;
++}
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java b/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
+index 94cfd26..ec78caa 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
++++ b/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
+@@ -382,6 +382,7 @@ public class FullBackupExporter extends FullBackupBase {
+     boolean isEmojiFtsSecretTable = !table.equals(EmojiSearchTable.TABLE_NAME) && table.startsWith(EmojiSearchTable.TABLE_NAME);
+ 
+     return !isReservedTable &&
++           !table.equals(org.thoughtcrime.securesms.database.AudioTranscriptTable.TABLE_NAME) &&
+            !isMmsFtsSecretTable &&
+            !isEmojiFtsSecretTable;
+   }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
+new file mode 100644
+index 0000000..deba1ce
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/AudioTranscription.kt
+@@ -0,0 +1,216 @@
++package org.thoughtcrime.securesms.conversation
++
++import android.content.ComponentName
++import android.content.Intent
++import android.content.res.ColorStateList
++import android.view.View
++import android.widget.TextView
++import android.widget.Toast
++import androidx.fragment.app.Fragment
++import androidx.lifecycle.DefaultLifecycleObserver
++import androidx.lifecycle.LifecycleOwner
++import androidx.lifecycle.lifecycleScope
++import com.google.android.material.dialog.MaterialAlertDialogBuilder
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.TimeoutCancellationException
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.signal.core.util.Util
++import org.thoughtcrime.securesms.R
++import org.thoughtcrime.securesms.attachments.DatabaseAttachment
++import org.thoughtcrime.securesms.database.AttachmentTable
++import org.thoughtcrime.securesms.database.AudioTranscript
++import org.thoughtcrime.securesms.database.AudioTranscriptTable
++import org.thoughtcrime.securesms.database.model.MessageRecord
++import org.thoughtcrime.securesms.database.model.MmsMessageRecord
++import org.thoughtcrime.securesms.mms.AudioSlide
++import java.text.DateFormat
++import java.util.Date
++import java.util.WeakHashMap
++
++/** Main-thread presentation. A recycled row must never receive another message's text. */
++object AudioTranscription {
++  private data class Key(val message: Long, val sent: Long, val attachment: Long)
++  private data class Row(
++    val key: Key,
++    val saved: AudioTranscript?,
++    val canOpenDetails: () -> Boolean,
++    val passthroughClick: View.OnClickListener
++  )
++  private val rows = WeakHashMap<View, Row>()
++  private val pending = mutableMapOf<Key, String>()
++
++  @JvmStatic
++  fun audio(record: MessageRecord): AudioSlide? {
++    if (record !is MmsMessageRecord || record.isViewOnce || record.isRemoteDelete) return null
++    val slide = ReactionMenu.shareableSlide(record) as? AudioSlide ?: return null
++    val attachment = slide.asAttachment() as? DatabaseAttachment ?: return null
++    return slide.takeIf { attachment.hasData && attachment.transferState == AttachmentTable.TRANSFER_PROGRESS_DONE }
++  }
++
++  private fun key(record: MessageRecord, slide: AudioSlide) =
++    Key(record.id, record.dateSent, (slide.asAttachment() as DatabaseAttachment).attachmentId.id)
++
++  @JvmStatic
++  fun bind(
++    view: View,
++    owner: LifecycleOwner,
++    record: MessageRecord,
++    colors: ColorStateList,
++    canOpenDetails: () -> Boolean,
++    passthroughClick: View.OnClickListener
++  ) {
++    val key = key(record, audio(record) ?: return)
++    val row = Row(key, null, canOpenDetails, passthroughClick)
++    rows[view] = row
++    view.findViewById<TextView>(R.id.transcript_text).setTextColor(colors)
++    render(view, row)
++    owner.lifecycleScope.launch {
++      val saved = try {
++        withContext(Dispatchers.IO) { AudioTranscriptTable.get(key.message, key.attachment) }
++      } catch (e: CancellationException) {
++        throw e
++      } catch (_: Exception) {
++        return@launch
++      }
++      // Identity protects both recycled rows and a newer transcription finishing first.
++      if (saved != null && rows[view] === row) {
++        val updated = row.copy(saved = saved)
++        rows[view] = updated
++        render(view, updated)
++      }
++    }
++  }
++
++  @JvmStatic
++  fun unbind(view: View) {
++    rows.remove(view)
++    view.visibility = View.GONE
++    view.findViewById<TextView>(R.id.transcript_text).text = null
++    view.findViewById<View>(R.id.transcript_details).setOnClickListener(null)
++  }
++
++  private fun render(view: View, row: Row) {
++    val preview = pending[row.key]
++    val text = preview ?: row.saved?.text
++    view.visibility = if (text == null) View.GONE else View.VISIBLE
++    view.findViewById<View>(R.id.transcript_progress).visibility = if (preview != null) View.VISIBLE else View.GONE
++    val body = view.findViewById<TextView>(R.id.transcript_text)
++    body.text = text
++    val details = view.findViewById<TextView>(R.id.transcript_details)
++    details.setTextColor(body.textColors)
++    val transcript = row.saved
++    details.visibility = if (preview == null && transcript != null) View.VISIBLE else View.GONE
++    details.setOnClickListener {
++      if (transcript != null && row.canOpenDetails()) {
++        showDetails(view, transcript)
++      } else {
++        row.passthroughClick.onClick(it)
++      }
++    }
++  }
++
++  private fun showDetails(view: View, transcript: AudioTranscript) {
++    val context = view.context
++    val unknown = context.getString(R.string.audio_transcribe_unknown)
++    fun time(ms: Long) = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
++    val providerLine = listOf(transcript.providerLabel, transcript.providerVersion).filter { it.isNotBlank() }.joinToString(" ")
++    val engineSummary = listOf(transcript.engineId.ifBlank { unknown }, transcript.engineVersion).filter { it.isNotBlank() }.joinToString(" ")
++    val message = buildString {
++      appendLine(providerLine)
++      appendLine(transcript.providerPackage)
++      appendLine(DateFormat.getDateTimeInstance().format(Date(transcript.completedAtMs)))
++      appendLine(context.getString(R.string.audio_transcribe_contract, transcript.contractVersion))
++      appendLine(context.getString(R.string.audio_transcribe_engine, engineSummary))
++      append(context.getString(R.string.audio_transcribe_model_name, transcript.modelName ?: unknown))
++      for (segment in transcript.segments) {
++        append("\n\n${time(segment.startMs)} – ${time(segment.endMs)}\n${segment.text}")
++      }
++    }
++    val dialog = MaterialAlertDialogBuilder(context)
++      .setTitle(R.string.audio_transcribe_details)
++      .setMessage(message)
++      .setNeutralButton(android.R.string.copy) { _, _ ->
++        Util.copyToClipboard(context, transcript.text)
++      }
++      .setPositiveButton(android.R.string.ok, null)
++      .show()
++    dialog.findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
++  }
++
++  private fun refresh(key: Key, result: AudioTranscript? = null) {
++    for ((view, row) in rows.entries.toList()) {
++      if (row.key == key) {
++        val updated = if (result == null) row else row.copy(saved = result)
++        rows[view] = updated
++        render(view, updated)
++      }
++    }
++  }
++
++  fun choose(fragment: Fragment, record: MessageRecord) {
++    val slide = audio(record) ?: return
++    val key = key(record, slide)
++    if (key in pending) return
++    val context = fragment.requireContext()
++    val appContext = context.applicationContext
++    val owner = fragment.viewLifecycleOwner
++    val pm = context.packageManager
++    val providers = pm.queryIntentServices(Intent(OpenTranscribeClient.ACTION), 0)
++      .mapNotNull { it.serviceInfo }
++      .filter { it.exported && (it.permission == null || context.checkSelfPermission(it.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
++      .distinctBy { ComponentName(it.packageName, it.name) }
++
++    val builder = MaterialAlertDialogBuilder(context)
++    val shown = if (providers.isEmpty()) {
++      builder.setMessage(R.string.audio_transcribe_missing).setPositiveButton(android.R.string.ok, null).show()
++    } else {
++      val labels = providers.map { "${it.applicationInfo.loadLabel(pm)}\n${it.packageName}" }.toTypedArray()
++      builder.setTitle(R.string.audio_transcribe_choose)
++        .setNegativeButton(android.R.string.cancel, null)
++        .setItems(labels) { _, index ->
++          val service = providers[index]
++          val component = ComponentName(service.packageName, service.name)
++          owner.lifecycleScope.launch {
++            if (key in pending) return@launch
++            pending[key] = appContext.getString(R.string.audio_transcribe_pending)
++            refresh(key)
++            var result: AudioTranscript? = null
++            try {
++              val transcript = OpenTranscribeClient.transcribe(appContext, component, key.attachment, checkNotNull(slide.uri), slide.contentType) {
++                if (it.isNotBlank()) {
++                  pending[key] = it
++                  refresh(key)
++                }
++              }
++              if (transcript.text.isBlank()) {
++                Toast.makeText(appContext, R.string.audio_transcribe_empty, Toast.LENGTH_LONG).show()
++              } else {
++                val saved = withContext(Dispatchers.IO) {
++                  AudioTranscriptTable.save(key.message, key.sent, transcript)
++                }
++                if (saved) result = transcript
++              }
++            } catch (e: Exception) {
++              if (e is CancellationException && e !is TimeoutCancellationException) throw e
++              val error = if (e is OpenTranscribeClient.ModelUnavailable) R.string.audio_transcribe_model else R.string.audio_transcribe_failed
++              Toast.makeText(appContext, error, Toast.LENGTH_LONG).show()
++            } finally {
++              pending.remove(key)
++              refresh(key, result)
++            }
++          }
++        }
++        .show()
++    }
++    val lifecycle = owner.lifecycle
++    val observer = object : DefaultLifecycleObserver {
++      override fun onDestroy(owner: LifecycleOwner) {
++        if (shown.isShowing) shown.dismiss()
++      }
++    }
++    lifecycle.addObserver(observer)
++    shown.setOnDismissListener { lifecycle.removeObserver(observer) }
++  }
++}
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java b/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
+index 7aa2039..37f7327 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
+@@ -246,6 +246,8 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+   private final @NonNull List<Outliner>                          outliners     = new ArrayList<>(2);
+   private                LiveRecipient                           conversationRecipient;
+   private                NullableStub<ConversationItemThumbnail> mediaThumbnailStub;
++  private android.view.ViewStub transcriptStub;
++  private View transcriptView;
+   private                Stub<AudioView>                         audioViewStub;
+   private                Stub<DocumentView>                      documentViewStub;
+   private                Stub<SharedContactView>                 sharedContactStub;
+@@ -361,6 +363,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+     this.contactPhotoHolder        = findViewById(R.id.contact_photo_container);
+     this.bodyBubble                = findViewById(R.id.body_bubble);
+     this.mediaThumbnailStub        = new NullableStub<>(findViewById(R.id.image_view_stub), CachedStubInflater.INSTANCE);
++    this.transcriptStub = findViewById(R.id.audio_transcript_stub);
+     this.audioViewStub             = new Stub<>(findViewById(R.id.audio_view_stub), CachedStubInflater.INSTANCE);
+     this.documentViewStub          = new Stub<>(findViewById(R.id.document_view_stub), CachedStubInflater.INSTANCE);
+     this.sharedContactStub         = new Stub<>(findViewById(R.id.shared_contact_view_stub), CachedStubInflater.INSTANCE);
+@@ -450,6 +453,20 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+     }
+     setBodyText(messageRecord, searchQuery, isMessageRequestAccepted, hasWallpaper);
+     setBubbleState(messageRecord, messageRecord.getFromRecipient(), hasWallpaper, colorizer);
++    if (transcriptStub != null && hasAudio(messageRecord) && AudioTranscription.audio(messageRecord) != null) {
++      if (transcriptView == null) {
++        transcriptView = transcriptStub.inflate();
++        transcriptView.findViewById(R.id.transcript_details).setOnLongClickListener(passthroughClickListener);
++      }
++      AudioTranscription.bind(
++        transcriptView,
++        lifecycleOwner,
++        messageRecord,
++        bodyText.getTextColors(),
++        () -> batchSelected.isEmpty() && !isSuppressedInteractionMode() && !shouldInterceptClicks(this.messageRecord),
++        passthroughClickListener
++      );
++    }
+     setInteractionState(conversationMessage, pulse);
+     setStatusIcons(messageRecord, hasWallpaper);
+     setContactPhoto(author.get());
+@@ -845,6 +862,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+ 
+   @Override
+   public void unbind() {
++    if (transcriptView != null) AudioTranscription.unbind(transcriptView);
+     isBound = false;
+ 
+     if (author != null) {
+@@ -876,7 +894,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+     } else if (hasDocument(messageRecord)) {
+       return isTouchBelowBoundary(documentViewStub.get()) ? bottom : top;
+     } else if (hasAudio(messageRecord)) {
+-      return isTouchBelowBoundary(audioViewStub.get()) ? bottom : top;
++      return isTouchBelowBoundary(getAudioBoundaryView()) ? bottom : top;
+     } {
+       throw new IllegalStateException("Found a situation where we have something other than a thumbnail or a document.");
+     }
+@@ -906,7 +924,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+     } else if (hasAudio(messageRecord) && isAttachmentPart) {
+       return getProjectionTop(audioViewStub.get());
+     } else if (hasAudio(messageRecord) && isTextPart) {
+-      return getProjectionBottom(audioViewStub.get());
++      return getProjectionBottom(getAudioBoundaryView());
+     } else if (hasNoBubble(messageRecord)) {
+       return getTop();
+     } else {
+@@ -939,7 +957,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+     } else if (multiselectPart instanceof MultiselectPart.Attachments && hasDocument(messageRecord)) {
+       return getProjectionBottom(documentViewStub.get());
+     } else if (multiselectPart instanceof MultiselectPart.Attachments && hasAudio(messageRecord)) {
+-      return getProjectionBottom(audioViewStub.get());
++      return getProjectionBottom(getAudioBoundaryView());
+     } else if (hasNoBubble(messageRecord)) {
+       return getBottom();
+     } else {
+@@ -1127,6 +1145,10 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+     return MessageRecordUtil.hasAudio(messageRecord);
+   }
+ 
++  private @NonNull View getAudioBoundaryView() {
++    return transcriptView != null && transcriptView.getVisibility() == VISIBLE ? transcriptView : audioViewStub.get();
++  }
++
+   private boolean hasThumbnail(MessageRecord messageRecord) {
+     return MessageRecordUtil.hasThumbnail(messageRecord);
+   }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt
+new file mode 100644
+index 0000000..af7d069
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/OpenTranscribeClient.kt
+@@ -0,0 +1,176 @@
++package org.thoughtcrime.securesms.conversation
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import android.content.ServiceConnection
++import android.net.Uri
++import android.os.IBinder
++import android.os.RemoteException
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.channels.Channel
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeout
++import org.opentranscribe.api.ErrorType
++import org.opentranscribe.api.ITranscriptionCallback
++import org.opentranscribe.api.ITranscriptionService
++import org.opentranscribe.api.ITranscriptionSession
++import org.opentranscribe.api.TranscriptionError
++import org.opentranscribe.api.TranscriptionRequest
++import org.thoughtcrime.securesms.database.AudioTranscript
++import org.thoughtcrime.securesms.database.TranscriptSegment
++import org.thoughtcrime.securesms.mms.PartAuthority
++import java.util.Locale
++
++/** File arm of https://github.com/23rd/Scrib/blob/master/CONTRACT.md (v5). */
++internal object OpenTranscribeClient {
++  const val ACTION = "org.opentranscribe.api.ITranscriptionService"
++  private const val SETUP_MS = 15_000L
++  private const val IDLE_MS = 120_000L
++
++  class ModelUnavailable : Exception()
++
++  private data class Update(val text: String?, val finished: Boolean)
++
++  suspend fun transcribe(
++    context: Context,
++    provider: ComponentName,
++    attachmentId: Long,
++    uri: Uri,
++    mimeType: String,
++    preview: (String) -> Unit
++  ): AudioTranscript = withContext(Dispatchers.IO) {
++    val connected = CompletableDeferred<IBinder>()
++    // Progress is cumulative. Only the most recent preview is needed.
++    val updates = Channel<Update>(Channel.CONFLATED)
++    val connection = object : ServiceConnection {
++      override fun onServiceConnected(name: ComponentName, binder: IBinder) {
++        connected.complete(binder)
++      }
++
++      override fun onServiceDisconnected(name: ComponentName) {
++        connected.completeExceptionally(RemoteException())
++        updates.close(RemoteException())
++      }
++
++      override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
++      override fun onNullBinding(name: ComponentName) = onServiceDisconnected(name)
++    }
++
++    // One-way Binder callbacks can run across distinct Binder pool threads.
++    // Guard shared segment state and ignore callbacks after terminal delivery.
++    val lock = Any()
++    val segments = mutableListOf<TranscriptSegment>()
++    var segmentChars = 0
++    var latestPreview: String? = null
++    var finished = false
++    val callback = object : ITranscriptionCallback.Stub() {
++      override fun onTranscriptionProgress(text: String?) {
++        synchronized(lock) {
++          if (finished) return
++          latestPreview = text.orEmpty()
++          updates.trySend(Update(latestPreview, false))
++        }
++      }
++
++      override fun onTranscriptionSegment(startMs: Long, endMs: Long, text: String?) {
++        synchronized(lock) {
++          if (finished) return
++          if (startMs < 0 || endMs < startMs || text.isNullOrBlank()) return
++          if (segments.size >= 4096 || segmentChars + text.length > 128000) {
++            finished = true
++            updates.close(IllegalArgumentException("Too much segment data"))
++            return
++          }
++          segments.add(TranscriptSegment(startMs = startMs, endMs = endMs, text = text))
++          segmentChars += text.length
++          // Refresh the idle timeout without overwriting cumulative preview text.
++          updates.trySend(Update(latestPreview, false))
++        }
++      }
++
++      override fun onTranscriptionResult(text: String?) {
++        synchronized(lock) {
++          if (finished) return
++          finished = true
++          updates.trySend(Update(text.orEmpty().trim(), true))
++          updates.close()
++        }
++      }
++
++      override fun onTranscriptionError(error: TranscriptionError?) {
++        synchronized(lock) {
++          if (finished) return
++          finished = true
++          updates.close(if (error?.type == ErrorType.MODEL_NOT_AVAILABLE) ModelUnavailable() else RemoteException())
++        }
++      }
++    }
++
++    try {
++      check(context.bindService(Intent(ACTION).setComponent(provider), connection, Context.BIND_AUTO_CREATE))
++      val service = ITranscriptionService.Stub.asInterface(withTimeout(SETUP_MS) { connected.await() })
++      val capabilities = withTimeout(SETUP_MS) {
++        TranscriptionRpc.await { service.capabilities }
++      } ?: throw RemoteException()
++      if (capabilities.contractVersion < 1) throw RemoteException()
++
++      val supported = capabilities.supportedLanguages.orEmpty().filterNotNull().filter { it.isNotBlank() }
++      val deviceLang = Locale.getDefault().language
++      val request = TranscriptionRequest().apply {
++        this.mimeType = mimeType.substringBefore(';')
++        languageHint = supported.singleOrNull()
++          ?: if (!capabilities.autoDetectLanguage) supported.firstOrNull { it.equals(deviceLang, ignoreCase = true) } else null
++      }
++      val pm = context.packageManager
++      val info = pm.getPackageInfo(provider.packageName, 0)
++      val label = pm.getApplicationLabel(pm.getApplicationInfo(provider.packageName, 0)).toString()
++      val publicUri = PartAuthority.getAttachmentPublicUri(uri)
++      checkNotNull(context.contentResolver.openFileDescriptor(publicUri, "r")).use { audio ->
++        var session: ITranscriptionSession? = null
++        try {
++          // Assign inside the deadline so the finally block owns even a session
++          // delivered just as the timeout fires. Cancel undelivered sessions too.
++          withTimeout(IDLE_MS) {
++            session = TranscriptionRpc.await(onDiscard = { late -> runCatching { late?.cancel() } }) {
++              audio.dup().use { descriptor -> service.transcribe(descriptor, request, callback) }
++            }
++          }
++          var update = withTimeout(IDLE_MS) { updates.receive() }
++          while (!update.finished) {
++            val previewText = update.text
++            if (previewText != null) {
++              withContext(Dispatchers.Main.immediate) { preview(previewText) }
++            }
++            update = withTimeout(IDLE_MS) { updates.receive() }
++          }
++          session = null
++          val finalText = update.text.orEmpty()
++          require(finalText.length <= 128000)
++          val finalSegments = synchronized(lock) { segments.toList() }
++          AudioTranscript(
++            attachmentId = attachmentId,
++            text = finalText,
++            providerPackage = provider.packageName,
++            providerService = provider.className,
++            providerLabel = label.take(128),
++            providerVersion = info.versionName.orEmpty().take(128),
++            completedAtMs = System.currentTimeMillis(),
++            contractVersion = capabilities.contractVersion,
++            engineId = capabilities.engineId.orEmpty().take(256),
++            engineVersion = capabilities.engineVersion.orEmpty().take(256),
++            languageHint = request.languageHint.orEmpty().take(64),
++            segments = finalSegments
++          )
++        } finally {
++          runCatching { session?.cancel() }
++        }
++      }
++    } finally {
++      synchronized(lock) { finished = true }
++      updates.cancel()
++      runCatching { context.unbindService(connection) }
++    }
++  }
++}
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt
+index 1c7aef1..ae6ab4a 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt
+@@ -15,6 +15,7 @@ enum class ReactionAction {
+   FORWARD,
+   RESEND,
+   SHARE,
++  TRANSCRIBE,
+   DOWNLOAD,
+   COPY,
+   MULTISELECT,
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionMenu.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionMenu.kt
+index 66db8bf..0e8e14f 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionMenu.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionMenu.kt
+@@ -74,6 +74,10 @@ object ReactionMenu {
+     }
+ 
+     if (menuState.shouldShowSaveAttachmentAction()) {
++      if (AudioTranscription.audio(conversationMessage.messageRecord) != null) {
++        add(CoreUiR.drawable.symbol_text_24, R.string.audio_transcribe, ReactionAction.TRANSCRIBE)
++      }
++
+       if (shareableSlide(conversationMessage.messageRecord) != null) {
+         add(CoreUiR.drawable.symbol_share_android_24, R.string.MediaPreviewFragment_share, ReactionAction.SHARE)
+       }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt
+new file mode 100644
+index 0000000..c99474e
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptionRpc.kt
+@@ -0,0 +1,32 @@
++package org.thoughtcrime.securesms.conversation
++
++import kotlinx.coroutines.suspendCancellableCoroutine
++import java.util.concurrent.SynchronousQueue
++import java.util.concurrent.ThreadPoolExecutor
++import java.util.concurrent.TimeUnit
++import kotlin.coroutines.resumeWithException
++
++/**
++ * Synchronous Binder calls cannot be interrupted by cancelling their coroutine.
++ * Suspend the caller instead, with no queue of stale requests and a hard limit on
++ * how many stuck provider calls can occupy threads. The caller sets its deadline.
++ */
++internal object TranscriptionRpc {
++  private val workers = ThreadPoolExecutor(0, 4, 30, TimeUnit.SECONDS, SynchronousQueue()) { task ->
++    Thread(task, "OpenTranscribe-RPC").apply { isDaemon = true }
++  }
++
++  suspend fun <T> await(onDiscard: (T) -> Unit = {}, call: () -> T): T =
++    suspendCancellableCoroutine { continuation ->
++      workers.execute {
++        if (!continuation.isActive) return@execute
++        val result = try {
++          call()
++        } catch (e: Exception) {
++          continuation.resumeWithException(e)
++          return@execute
++        }
++        continuation.resume(result) { _, discarded, _ -> onDiscard(discarded) }
++      }
++    }
++}
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt
+index ee7996c..0e0c084 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/v2/ConversationFragment.kt
+@@ -242,6 +242,7 @@ import org.thoughtcrime.securesms.conversation.MenuState
+ import org.thoughtcrime.securesms.conversation.MessageSendType
+ import org.thoughtcrime.securesms.conversation.MessageStyler.getStyling
+ import org.thoughtcrime.securesms.conversation.PinnedMessagesBottomSheet
++import org.thoughtcrime.securesms.conversation.AudioTranscription
+ import org.thoughtcrime.securesms.conversation.ReactionAction
+ import org.thoughtcrime.securesms.conversation.ReactionMenu
+ import org.thoughtcrime.securesms.conversation.ReenableScheduledMessagesDialogFragment
+@@ -3303,6 +3304,15 @@ class ConversationFragment :
+ 
+     if (menuState.shouldShowSaveAttachmentAction()) {
+       val record = getSelectedConversationMessage().messageRecord
++      if (AudioTranscription.audio(record) != null) {
++        items.add(
++          ActionItem(CoreUiR.drawable.symbol_text_24, resources.getString(R.string.audio_transcribe)) {
++            finishActionMode()
++            AudioTranscription.choose(this@ConversationFragment, record)
++          }
++        )
++      }
++
+       if (ReactionMenu.shareableSlide(record) != null) {
+         items.add(
+           ActionItem(CoreUiR.drawable.symbol_share_android_24, resources.getString(R.string.MediaPreviewFragment_share)) {
+@@ -5312,6 +5322,7 @@ class ConversationFragment :
+         ReactionAction.EDIT -> handleEditMessage(conversationMessage)
+         ReactionAction.FORWARD -> handleForwardMessageParts(conversationMessage.multiselectCollection.toSet())
+         ReactionAction.RESEND -> handleResend(conversationMessage)
++        ReactionAction.TRANSCRIBE -> AudioTranscription.choose(this@ConversationFragment, conversationMessage.messageRecord)
+         ReactionAction.SHARE -> handleShareAttachment(conversationMessage.messageRecord)
+         ReactionAction.DOWNLOAD -> handleSaveAttachment(conversationMessage.messageRecord as MmsMessageRecord)
+         ReactionAction.COPY -> handleCopyMessage(conversationMessage.multiselectCollection.toSet())
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/AudioTranscriptTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/AudioTranscriptTable.kt
+new file mode 100644
+index 0000000..d703a69
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/database/AudioTranscriptTable.kt
+@@ -0,0 +1,120 @@
++package org.thoughtcrime.securesms.database
++
++import android.database.sqlite.SQLiteDatabase
++import org.json.JSONArray
++import org.signal.core.database.exists
++import org.signal.core.database.insertInto
++import org.signal.core.database.select
++import org.signal.core.util.requireInt
++import org.signal.core.util.requireLong
++import org.signal.core.util.requireNonNullString
++import org.signal.core.util.requireString
++
++data class TranscriptSegment(val startMs: Long, val endMs: Long, val text: String)
++
++data class AudioTranscript(
++  val attachmentId: Long,
++  val text: String,
++  val providerPackage: String,
++  val providerService: String,
++  val providerLabel: String,
++  val providerVersion: String,
++  val completedAtMs: Long,
++  val contractVersion: Int,
++  val engineId: String,
++  val engineVersion: String,
++  val languageHint: String,
++  val segments: List<TranscriptSegment>,
++  // Open Transcribe does not currently identify the selected model.
++  val modelName: String? = null
++)
++
++/** Fork-local, created on open independently of upstream user_version. One result per audio message. */
++object AudioTranscriptTable {
++  const val TABLE_NAME = "fkz_audio_transcript"
++  const val CREATE_TABLE = """
++    CREATE TABLE IF NOT EXISTS fkz_audio_transcript (
++      message_id INTEGER PRIMARY KEY REFERENCES message(_id) ON DELETE CASCADE,
++      attachment_id INTEGER NOT NULL UNIQUE REFERENCES attachment(_id) ON DELETE CASCADE,
++      transcript TEXT NOT NULL,
++      provider_package TEXT NOT NULL,
++      provider_service TEXT NOT NULL,
++      provider_label TEXT NOT NULL,
++      provider_version TEXT NOT NULL,
++      completed_at_ms INTEGER NOT NULL,
++      contract_version INTEGER NOT NULL,
++      engine_id TEXT NOT NULL,
++      engine_version TEXT NOT NULL,
++      language_hint TEXT NOT NULL,
++      model_name TEXT,
++      segments_json TEXT NOT NULL
++    )
++  """
++
++  fun get(messageId: Long, attachmentId: Long): AudioTranscript? {
++    return SignalDatabase.readableDatabase.select()
++      .from(TABLE_NAME)
++      .where("message_id = ? AND attachment_id = ?", messageId, attachmentId)
++      .run()
++      .use { cursor ->
++        if (!cursor.moveToFirst()) return null
++        val segments = JSONArray(cursor.requireNonNullString("segments_json"))
++        AudioTranscript(
++          attachmentId = attachmentId,
++          text = cursor.requireNonNullString("transcript"),
++          providerPackage = cursor.requireNonNullString("provider_package"),
++          providerService = cursor.requireNonNullString("provider_service"),
++          providerLabel = cursor.requireNonNullString("provider_label"),
++          providerVersion = cursor.requireNonNullString("provider_version"),
++          completedAtMs = cursor.requireLong("completed_at_ms"),
++          contractVersion = cursor.requireInt("contract_version"),
++          engineId = cursor.requireNonNullString("engine_id"),
++          engineVersion = cursor.requireNonNullString("engine_version"),
++          languageHint = cursor.requireNonNullString("language_hint"),
++          modelName = cursor.requireString("model_name"),
++          segments = List(segments.length()) { index ->
++            val part = segments.getJSONArray(index)
++            TranscriptSegment(part.getLong(0), part.getLong(1), part.getString(2))
++          }
++        )
++      }
++  }
++
++  fun save(messageId: Long, sent: Long, result: AudioTranscript): Boolean {
++    val segments = JSONArray()
++    for (part in result.segments) {
++      segments.put(JSONArray().put(part.startMs).put(part.endMs).put(part.text))
++    }
++    val json = segments.toString()
++    // Leave room for metadata in an Android cursor window.
++    require(result.text.toByteArray().size + json.toByteArray().size < 1024 * 1024)
++    return SignalDatabase.runInTransaction { db ->
++      // A late callback must never recreate a deleted or replaced message.
++      if (!db.exists(MessageTable.TABLE_NAME)
++          .where("_id = ? AND date_sent = ? AND view_once = 0 AND deleted_by IS NULL", messageId, sent)
++          .run()) return@runInTransaction false
++      if (!db.exists(AttachmentTable.TABLE_NAME)
++          .where("_id = ? AND message_id = ? AND data_file IS NOT NULL", result.attachmentId, messageId)
++          .run()) return@runInTransaction false
++
++      db.insertInto(TABLE_NAME)
++        .values(
++          "message_id" to messageId,
++          "attachment_id" to result.attachmentId,
++          "transcript" to result.text,
++          "provider_package" to result.providerPackage,
++          "provider_service" to result.providerService,
++          "provider_label" to result.providerLabel,
++          "provider_version" to result.providerVersion,
++          "completed_at_ms" to result.completedAtMs,
++          "contract_version" to result.contractVersion,
++          "engine_id" to result.engineId,
++          "engine_version" to result.engineVersion,
++          "language_hint" to result.languageHint,
++          "model_name" to result.modelName,
++          "segments_json" to json
++        )
++        .run(conflictStrategy = SQLiteDatabase.CONFLICT_REPLACE) != -1L
++    }
++  }
++}
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/SignalDatabase.kt b/app/src/main/java/org/thoughtcrime/securesms/database/SignalDatabase.kt
+index 999d6d8..1faa1a8 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/database/SignalDatabase.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/database/SignalDatabase.kt
+@@ -82,6 +82,7 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
+ 
+   override fun onOpen(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
+     db.setForeignKeyConstraintsEnabled(true)
++    if (isPrimaryDatabase && !db.isReadOnly) db.execSQL(AudioTranscriptTable.CREATE_TABLE)
+   }
+ 
+   override fun onCreate(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
+diff --git a/app/src/main/res/layout/audio_transcript.xml b/app/src/main/res/layout/audio_transcript.xml
+new file mode 100644
+index 0000000..e0035ea
+--- /dev/null
++++ b/app/src/main/res/layout/audio_transcript.xml
+@@ -0,0 +1,31 @@
++<?xml version="1.0" encoding="utf-8"?>
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:orientation="vertical"
++    android:visibility="gone">
++
++    <ProgressBar
++        android:id="@+id/transcript_progress"
++        style="?android:attr/progressBarStyleHorizontal"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:indeterminate="true" />
++
++    <TextView
++        android:id="@+id/transcript_text"
++        style="@style/Signal.Text.Body"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingBottom="4dp" />
++
++    <TextView
++        android:id="@+id/transcript_details"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:minHeight="40dp"
++        android:gravity="center_vertical"
++        android:text="@string/audio_transcribe_details"
++        android:textStyle="bold"
++        android:background="?attr/selectableItemBackground" />
++</LinearLayout>
+diff --git a/app/src/main/res/layout/conversation_item_received_multimedia.xml b/app/src/main/res/layout/conversation_item_received_multimedia.xml
+index a16d474..357aa03 100644
+--- a/app/src/main/res/layout/conversation_item_received_multimedia.xml
++++ b/app/src/main/res/layout/conversation_item_received_multimedia.xml
+@@ -184,6 +184,15 @@
+             android:layout_marginBottom="@dimen/message_bubble_collapsed_footer_padding"
+             android:layout="@layout/conversation_item_received_audio" />
+ 
++        <ViewStub
++            android:id="@+id/audio_transcript_stub"
++            android:layout_width="@dimen/message_audio_width"
++            android:layout_height="wrap_content"
++            android:layout_marginStart="@dimen/message_bubble_horizontal_padding"
++            android:layout_marginEnd="@dimen/message_bubble_horizontal_padding"
++            android:layout_marginBottom="@dimen/message_bubble_collapsed_footer_padding"
++            android:layout="@layout/audio_transcript" />
++
+         <ViewStub
+             android:id="@+id/document_view_stub"
+             android:layout_width="210dp"
+diff --git a/app/src/main/res/layout/conversation_item_sent_multimedia.xml b/app/src/main/res/layout/conversation_item_sent_multimedia.xml
+index cb31ca6..9e71831 100644
+--- a/app/src/main/res/layout/conversation_item_sent_multimedia.xml
++++ b/app/src/main/res/layout/conversation_item_sent_multimedia.xml
+@@ -122,6 +122,15 @@
+             android:layout_marginBottom="@dimen/message_bubble_bottom_padding"
+             android:layout="@layout/conversation_item_sent_audio" />
+ 
++        <ViewStub
++            android:id="@+id/audio_transcript_stub"
++            android:layout_width="@dimen/message_audio_width"
++            android:layout_height="wrap_content"
++            android:layout_marginStart="@dimen/message_bubble_horizontal_padding"
++            android:layout_marginEnd="@dimen/message_bubble_horizontal_padding"
++            android:layout_marginBottom="@dimen/message_bubble_collapsed_footer_padding"
++            android:layout="@layout/audio_transcript" />
++
+         <ViewStub
+             android:id="@+id/document_view_stub"
+             android:layout_width="210dp"
+diff --git a/app/src/main/res/values-de/audio_transcription.xml b/app/src/main/res/values-de/audio_transcription.xml
+new file mode 100644
+index 0000000..62b7ee1
+--- /dev/null
++++ b/app/src/main/res/values-de/audio_transcription.xml
+@@ -0,0 +1,14 @@
++<resources>
++    <string name="audio_transcribe">Transkribieren</string>
++    <string name="audio_transcribe_choose">Welche App soll die Aufnahme erhalten? Sie kann eine Kopie behalten.</string>
++    <string name="audio_transcribe_missing">Installiere eine App für Open Transcribe oder aktiviere in Anti-Vocale unter Einstellungen → Automatisierung die Open Transcribe API.</string>
++    <string name="audio_transcribe_failed">Transkription fehlgeschlagen. Zum Wiederholen die Audionachricht gedrückt halten.</string>
++    <string name="audio_transcribe_model">Richte zuerst ein Spracherkennungsmodell in der Transkriptionsapp ein.</string>
++    <string name="audio_transcribe_pending">Wird transkribiert…</string>
++    <string name="audio_transcribe_empty">Keine Sprache erkannt.</string>
++    <string name="audio_transcribe_details">Transkriptdetails</string>
++    <string name="audio_transcribe_unknown">Nicht gemeldet</string>
++    <string name="audio_transcribe_contract">Open Transcribe v%1$d</string>
++    <string name="audio_transcribe_engine">Engine · %1$s</string>
++    <string name="audio_transcribe_model_name">Modell · %1$s</string>
++</resources>
+diff --git a/app/src/main/res/values/audio_transcription.xml b/app/src/main/res/values/audio_transcription.xml
+new file mode 100644
+index 0000000..bf9b3e0
+--- /dev/null
++++ b/app/src/main/res/values/audio_transcription.xml
+@@ -0,0 +1,14 @@
++<resources>
++    <string name="audio_transcribe">Transcribe</string>
++    <string name="audio_transcribe_choose">Which app should receive this audio? It may keep a copy.</string>
++    <string name="audio_transcribe_missing">Install an Open Transcribe provider or enable the Open Transcribe API in Anti-Vocale under Settings → Automation.</string>
++    <string name="audio_transcribe_failed">Transcription failed. Long press the audio to try again.</string>
++    <string name="audio_transcribe_model">Set up a speech recognition model in the transcription app first.</string>
++    <string name="audio_transcribe_pending">Transcribing…</string>
++    <string name="audio_transcribe_empty">No speech detected.</string>
++    <string name="audio_transcribe_details">Transcript details</string>
++    <string name="audio_transcribe_unknown">Not reported</string>
++    <string name="audio_transcribe_contract">Open Transcribe v%1$d</string>
++    <string name="audio_transcribe_engine">Engine · %1$s</string>
++    <string name="audio_transcribe_model_name">Model · %1$s</string>
++</resources>
+diff --git a/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptionRpcTest.kt b/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptionRpcTest.kt
+new file mode 100644
+index 0000000..55bfd21
+--- /dev/null
++++ b/app/src/test/java/org/thoughtcrime/securesms/conversation/TranscriptionRpcTest.kt
+@@ -0,0 +1,51 @@
++package org.thoughtcrime.securesms.conversation
++
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.TimeoutCancellationException
++import kotlinx.coroutines.async
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withTimeout
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++
++class TranscriptionRpcTest {
++  @Test
++  fun deliversSuccessfulCalls() = runBlocking {
++    val result = withTimeout(5000) { TranscriptionRpc.await { "ready" } }
++    assertEquals("ready", result)
++  }
++
++  @Test(expected = IllegalStateException::class)
++  fun propagatesProviderFailure() {
++    runBlocking { TranscriptionRpc.await<Unit> { error("provider failed") } }
++  }
++
++  @Test
++  fun timeoutReleasesCallerAndDiscardsLateSession() = runBlocking {
++    val release = CountDownLatch(1)
++    val started = CompletableDeferred<Unit>()
++    val discarded = CompletableDeferred<String>()
++    try {
++      val request = async {
++        withTimeout(500) {
++          TranscriptionRpc.await<String>(onDiscard = { discarded.complete(it) }) {
++            started.complete(Unit)
++            check(release.await(10, TimeUnit.SECONDS))
++            "late session"
++          }
++        }
++      }
++      withTimeout(3000) { started.await() }
++      val failure = runCatching { request.await() }.exceptionOrNull()
++      assertTrue(failure is TimeoutCancellationException)
++      assertEquals(1L, release.count)
++      release.countDown()
++      assertEquals("late session", withTimeout(3000) { discarded.await() })
++    } finally {
++      release.countDown()
++    }
++  }
++}
