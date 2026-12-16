@@ -851,19 +851,20 @@ index 0000000..de28f65
 +  }
 +}
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java b/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
-index 7aa2039..733f67d 100644
+index 7aa2039..ccf0c98 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/ConversationItem.java
-@@ -246,6 +246,8 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+@@ -246,6 +246,9 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
    private final @NonNull List<Outliner>                          outliners     = new ArrayList<>(2);
    private                LiveRecipient                           conversationRecipient;
    private                NullableStub<ConversationItemThumbnail> mediaThumbnailStub;
 +  private android.view.ViewStub transcriptStub;
 +  private View transcriptView;
++  private LifecycleOwner transcriptOwner;
    private                Stub<AudioView>                         audioViewStub;
    private                Stub<DocumentView>                      documentViewStub;
    private                Stub<SharedContactView>                 sharedContactStub;
-@@ -361,6 +363,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+@@ -361,6 +364,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
      this.contactPhotoHolder        = findViewById(R.id.contact_photo_container);
      this.bodyBubble                = findViewById(R.id.body_bubble);
      this.mediaThumbnailStub        = new NullableStub<>(findViewById(R.id.image_view_stub), CachedStubInflater.INSTANCE);
@@ -871,7 +872,7 @@ index 7aa2039..733f67d 100644
      this.audioViewStub             = new Stub<>(findViewById(R.id.audio_view_stub), CachedStubInflater.INSTANCE);
      this.documentViewStub          = new Stub<>(findViewById(R.id.document_view_stub), CachedStubInflater.INSTANCE);
      this.sharedContactStub         = new Stub<>(findViewById(R.id.shared_contact_view_stub), CachedStubInflater.INSTANCE);
-@@ -450,6 +453,20 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+@@ -450,6 +454,14 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
      }
      setBodyText(messageRecord, searchQuery, isMessageRequestAccepted, hasWallpaper);
      setBubbleState(messageRecord, messageRecord.getFromRecipient(), hasWallpaper, colorizer);
@@ -880,27 +881,61 @@ index 7aa2039..733f67d 100644
 +        transcriptView = transcriptStub.inflate();
 +        transcriptView.findViewById(R.id.transcript_details).setOnLongClickListener(passthroughClickListener);
 +      }
++      transcriptOwner = lifecycleOwner;
++      bindTranscript();
++    }
+     setInteractionState(conversationMessage, pulse);
+     setStatusIcons(messageRecord, hasWallpaper);
+     setContactPhoto(author.get());
+@@ -540,11 +552,33 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+     }
+   }
+
++  private void bindTranscript() {
++    if (transcriptOwner != null) {
 +      AudioTranscription.bind(
 +        transcriptView,
-+        lifecycleOwner,
++        transcriptOwner,
 +        messageRecord,
 +        bodyText.getTextColors(),
 +        () -> batchSelected.isEmpty() && !isSuppressedInteractionMode() && !shouldInterceptClicks(this.messageRecord),
 +        passthroughClickListener
 +      );
 +    }
-     setInteractionState(conversationMessage, pulse);
-     setStatusIcons(messageRecord, hasWallpaper);
-     setContactPhoto(author.get());
-@@ -845,6 +862,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
++  }
++
++  @Override
++  protected void onAttachedToWindow() {
++    super.onAttachedToWindow();
++    // RecyclerView can reattach a cached item without calling bind() again.
++    if (!isBound) {
++      bindTranscript();
++    }
++  }
++
+   @Override
+   protected void onDetachedFromWindow() {
+     ConversationSwipeAnimationHelper.update(this, 0f, 1f);
+     playVideoClickListener.cleanup();
+-    unbind();
++    releaseBindings();
+     super.onDetachedFromWindow();
+   }
+
+@@ -845,6 +879,12 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
  
    @Override
    public void unbind() {
++    transcriptOwner = null;
++    releaseBindings();
++  }
++
++  private void releaseBindings() {
 +    if (transcriptView != null) AudioTranscription.unbind(transcriptView);
      isBound = false;
  
      if (author != null) {
-@@ -876,7 +894,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+@@ -876,7 +916,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
      } else if (hasDocument(messageRecord)) {
        return isTouchBelowBoundary(documentViewStub.get()) ? bottom : top;
      } else if (hasAudio(messageRecord)) {
@@ -909,7 +944,7 @@ index 7aa2039..733f67d 100644
      } {
        throw new IllegalStateException("Found a situation where we have something other than a thumbnail or a document.");
      }
-@@ -906,7 +924,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+@@ -906,7 +946,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
      } else if (hasAudio(messageRecord) && isAttachmentPart) {
        return getProjectionTop(audioViewStub.get());
      } else if (hasAudio(messageRecord) && isTextPart) {
@@ -918,7 +953,7 @@ index 7aa2039..733f67d 100644
      } else if (hasNoBubble(messageRecord)) {
        return getTop();
      } else {
-@@ -939,7 +957,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+@@ -939,7 +979,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
      } else if (multiselectPart instanceof MultiselectPart.Attachments && hasDocument(messageRecord)) {
        return getProjectionBottom(documentViewStub.get());
      } else if (multiselectPart instanceof MultiselectPart.Attachments && hasAudio(messageRecord)) {
@@ -927,7 +962,7 @@ index 7aa2039..733f67d 100644
      } else if (hasNoBubble(messageRecord)) {
        return getBottom();
      } else {
-@@ -1127,6 +1145,10 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+@@ -1127,6 +1167,10 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
      return MessageRecordUtil.hasAudio(messageRecord);
    }
  
@@ -938,7 +973,7 @@ index 7aa2039..733f67d 100644
    private boolean hasThumbnail(MessageRecord messageRecord) {
      return MessageRecordUtil.hasThumbnail(messageRecord);
    }
-@@ -3212,6 +3234,13 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
+@@ -3212,6 +3256,13 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
        footer.setAudioPlaybackSpeed(speed, isPlaying);
      }
  
