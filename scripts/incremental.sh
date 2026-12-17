@@ -27,7 +27,7 @@ cat "$dev/offline.gradle" scripts/preview.gradle > "$GRADLE_USER_HOME/init.gradl
 mv "$GRADLE_USER_HOME/init.gradle.new" "$GRADLE_USER_HOME/init.gradle"
 python3 tests/test_audio_transcript.py
 echo "Starting offline Gradle preview build"
-bash scripts/build.sh
+bash scripts/build.sh --preview
 
 # Check the packaged version independently of the preview Gradle hook.
 base=$(sed -n 's/^val canonicalVersionCode = \([0-9]\+\)$/\1/p' work/app/build.gradle.kts)

@@ -2,6 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mapfile -t pin < upstream.lock
+version_name="${pin[0]#v}-fkz.${pin[2]}"
+if [[ ${1:-} == --preview ]]; then
+  version_name+="-preview"
+fi
 [[ $(git -C work rev-parse HEAD) == "${pin[1]}" ]]
 tools="${ANDROID_HOME:?}/build-tools/36.0.0"
 mkdir -p out
@@ -19,7 +23,7 @@ apks=(work/app/build/intermediates/apk/githubProd/release/*arm64-v8a*.apk)
 cp "${apks[0]}" out/unsigned.apk
 "$tools/aapt2" dump badging out/unsigned.apk >out/badging.txt
 grep -F "package: name='io.github.fkz.signal'" out/badging.txt
-grep -F "versionName='${pin[0]#v}-fkz.${pin[2]}'" out/badging.txt
+grep -F "versionName='$version_name'" out/badging.txt
 grep -Fx "native-code: 'arm64-v8a'" out/badging.txt
 "$tools/aapt2" dump xmltree out/unsigned.apk --file AndroidManifest.xml >out/manifest.txt
 if grep -E ':(testOnly|debuggable|isSplitRequired)\(.*\)=true' out/manifest.txt; then exit 1; fi

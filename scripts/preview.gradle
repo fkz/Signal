@@ -11,6 +11,7 @@ beforeProject { project ->
             components.onVariants(components.selector().withName("githubProdRelease")) { variant ->
                 variant.outputs.each { output ->
                     output.versionCode.set(output.versionCode.get() - 1)
+                    output.versionName.set(output.versionName.get() + "-preview")
                 }
             }
         }

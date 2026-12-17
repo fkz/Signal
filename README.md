@@ -149,10 +149,11 @@ SHA-256 checksum. The download expires after seven days. Previews never publish 
 advance the fork revision.
 
 The preview skips R8 optimization and obfuscation. It keeps debugging off
-and uses the release app ID, signing certificate and visible version name.
+and uses the release app ID and signing certificate. Its visible version
+name ends in `-preview`.
 Its Android version code is one lower than the corresponding release.
-For example, the preview of `8.39.2-fkz.13` uses `179412` and the release
-uses `179413`. F-Droid can offer the optimized release as an update once
+For example, `8.39.2-fkz.13-preview` uses `179412` and the release
+`8.39.2-fkz.13` uses `179413`. F-Droid can offer the optimized release as an update once
 it is published and your repository index refreshes.
 
 Install the preview manually over the previous release. Android accepts an
