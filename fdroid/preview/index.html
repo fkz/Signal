@@ -31,7 +31,7 @@ async function latestPreview() {
         run.path !== '.github/workflows/preview.yml' || !Number.isSafeInteger(run.id)) continue;
     if (Date.parse(run.updated_at) < Date.now() - 7 * 86400000) continue;
     const {artifacts} = await github('runs/' + run.id + '/artifacts');
-    const apk = artifacts.find(a => a.name === 'Signal-Teilen-Preview-arm64.apk' &&
+    const apk = artifacts.find(a => a.name === 'Bird-Preview-arm64.apk' &&
       !a.expired && Date.parse(a.expires_at) > Date.now() && Number.isSafeInteger(a.id));
     if (apk) return 'https://github.com/fkz/Signal/actions/runs/' + run.id + '/artifacts/' + apk.id;
   }

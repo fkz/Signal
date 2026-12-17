@@ -119,7 +119,7 @@
           install = "";
         };
         default = build {
-          name = "signal-teilen-${tag}-${builtins.elemAt pin 2}";
+          name = "bird-${tag}-${builtins.elemAt pin 2}";
           setup = ''
             export MAVEN_REPO="$TMPDIR/maven"
             cp -rs ${deps} "$MAVEN_REPO"

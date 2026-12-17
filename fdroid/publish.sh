@@ -7,7 +7,7 @@ src=$(dirname "$(realpath "$0")")
 site="$RUNNER_TEMP/site"
 mkdir -p "$site/fdroid/repo" "$site/fdroid/metadata"
 cp "$src/io.github.fkz.signal.yml" "$site/fdroid/metadata/"
-cp Signal-Teilen-arm64.apk "$RUNNER_TEMP/new.apk"
+cp Bird-arm64.apk "$RUNNER_TEMP/new.apk"
 cd "$site/fdroid"
 verify() {
   "$tools/apksigner" verify --print-certs "$1" > "$RUNNER_TEMP/cert"

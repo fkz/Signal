@@ -1,4 +1,4 @@
-name: Signal Teilen ARM64
+name: Bird ARM64
 on:
   push:
     branches: [main]
@@ -137,16 +137,16 @@ jobs:
           unset KEYSTORE_B64
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$signer" sign --ks "$ks" --ks-key-alias fkz --ks-pass env:STORE_PASS \
-            --key-pass env:STORE_PASS --out Signal-Teilen-arm64.apk incoming/unsigned.apk
+            --key-pass env:STORE_PASS --out Bird-arm64.apk incoming/unsigned.apk
           unset STORE_PASS
-          "$signer" verify --verbose --print-certs Signal-Teilen-arm64.apk > certificate.txt
+          "$signer" verify --verbose --print-certs Bird-arm64.apk > certificate.txt
           grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED" certificate.txt
-          sha256sum Signal-Teilen-arm64.apk > SHA256SUMS
+          sha256sum Bird-arm64.apk > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Signal-Teilen-arm64
+          name: Bird-arm64
           path: |
-            Signal-Teilen-arm64.apk
+            Bird-arm64.apk
             SHA256SUMS
           if-no-files-found: error
           compression-level: 0
