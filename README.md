@@ -1,10 +1,12 @@
-# Signal Teilen for Android
+# Bird for Android
 
-Signal Teilen is an unofficial ARM64 build of [Signal Android](https://github.com/signalapp/Signal-Android) that lets you share a single attachment, such as a voice message or photo, directly from a chat to another app. View-once media and albums are excluded.
+Bird is an unofficial ARM64 build of [Signal Android](https://github.com/signalapp/Signal-Android) that lets you share a single attachment, such as a voice message or photo, directly from a chat to another app. View-once media and albums are excluded.
+
+The Bird icon adapts [Kingfisher icon.svg](https://commons.wikimedia.org/wiki/File:Kingfisher_icon.svg) (vector by Hogweard, silhouette by W.carter, photo by Andreas Trepte) under [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/). The adapted icon is mirrored, recolored and paired with an envelope. The adapted icon artwork is also available under CC BY-SA 2.5.
 
 This repository contains the [patches](patches), the [pinned upstream version](upstream.lock) and the tools to build and update the app. The build downloads Signal's source code and verifies the Gradle distribution checksum. Private keys and APKs stay out of Git.
 
-The GitHub build uses `io.github.fkz.signal` for both the application ID and Android account type. It appears as **Signal Teilen** in the launcher and stores its data separately. You can install it alongside official Signal and the earlier `.teilentest` build. It cannot update either of them in place.
+The GitHub build uses `io.github.fkz.signal` for both the application ID and Android account type. It appears as **Bird** in the launcher and stores its data separately. You can install it alongside official Signal and the earlier `.teilentest` build. It cannot update either of them in place.
 
 **Use a separate phone number for testing.** This build connects to Signal's production servers. Registering your active number again can disconnect your current primary device, even though the apps have different IDs.
 

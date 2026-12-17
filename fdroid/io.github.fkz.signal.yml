@@ -3,7 +3,7 @@ Categories:
 License: AGPL-3.0-only
 SourceCode: https://github.com/fkz/Signal
 IssueTracker: https://github.com/fkz/Signal/issues
-Name: Signal Teilen
+Name: Bird
 Summary: Unofficial Signal Android build with attachment sharing
 Description: |
   Share individual attachments and view locally known linked device counts.

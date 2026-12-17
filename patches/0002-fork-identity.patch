@@ -33,7 +33,7 @@ index 0000000..04cf8c1
 +++ b/app/src/github/res/values/fkz.xml
 @@ -0,0 +1,3 @@
 +<resources>
-+  <string name="app_name" translatable="false">Signal Teilen</string>
++  <string name="app_name" translatable="false">Bird</string>
 +</resources>
 diff --git a/app/src/github/res/xml/authenticator.xml b/app/src/github/res/xml/authenticator.xml
 new file mode 100644
