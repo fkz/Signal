@@ -80,7 +80,7 @@
       deps = build {
         name = "signal-maven-${tag}";
         outputHashMode = "recursive";
-        outputHash = "sha256-edblxkyggxWUoUZ6UjNiq3rhdwpykY0a7qObUUysc5E=";
+        outputHash = builtins.elemAt pin 4;
         setup = ''
           # Prefer the Google-hosted Central mirror on shared CI runners.
           # Keep the upstream repositories as fallbacks and verify the full output.
