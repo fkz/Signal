@@ -1,0 +1,27 @@
+<resources>
+    <string name="audio_transcribe">Transcribe</string>
+    <string name="audio_transcribe_choose">Which app should receive this audio? It may keep a copy.</string>
+    <string name="audio_transcribe_missing">Install an Open Transcribe provider or enable the Open Transcribe API in Anti-Vocale under Settings → Automation.</string>
+    <string name="audio_transcribe_failed">Transcription failed. Long press the audio to try again.</string>
+    <string name="audio_transcribe_model">Set up a speech recognition model in the transcription app first.</string>
+    <string name="audio_transcribe_pending">Transcribing…</string>
+    <string name="audio_transcribe_empty">No speech detected.</string>
+    <string name="audio_transcribe_details">Transcript details</string>
+    <string name="audio_transcribe_unknown">Not reported</string>
+    <string name="audio_transcribe_contract">Open Transcribe v%1$d</string>
+    <string name="audio_transcribe_engine">Engine · %1$s</string>
+    <string name="audio_transcribe_model_name">Model · %1$s</string>
+    <string name="transcript_ready">Transcript ready · Go to message</string>
+    <string name="transcript_processed">%1$s of audio processed</string>
+    <string name="transcript_dismiss">Dismiss transcript shortcut</string>
+    <string name="transcript_queued">Waiting to transcribe…</string>
+    <string name="transcript_again">Transcribe again</string>
+    <string name="transcript_delete">Delete transcript</string>
+    <string name="transcript_confirm">Delete the transcript from Signal? The audio and any copies held by the transcription app will remain.</string>
+    <string name="transcript_auto">Automatically transcribe incoming voice messages</string>
+    <string name="transcript_off">Off</string>
+    <string name="transcript_consent">Which app may automatically receive downloaded voice messages from accepted chats? It may keep or upload recordings.</string>
+    <string name="transcript_error">Could not access the transcript.</string>
+    <string name="transcript_live">Live</string>
+    <string name="transcript_follow">Return to playback position</string>
+</resources>

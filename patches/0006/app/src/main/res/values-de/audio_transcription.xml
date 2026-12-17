@@ -1,0 +1,27 @@
+<resources>
+    <string name="audio_transcribe">Transkribieren</string>
+    <string name="audio_transcribe_choose">Welche App soll die Aufnahme erhalten? Sie kann eine Kopie behalten.</string>
+    <string name="audio_transcribe_missing">Installiere eine App für Open Transcribe oder aktiviere in Anti-Vocale unter Einstellungen → Automatisierung die Open Transcribe API.</string>
+    <string name="audio_transcribe_failed">Transkription fehlgeschlagen. Zum Wiederholen die Audionachricht gedrückt halten.</string>
+    <string name="audio_transcribe_model">Richte zuerst ein Spracherkennungsmodell in der Transkriptionsapp ein.</string>
+    <string name="audio_transcribe_pending">Wird transkribiert…</string>
+    <string name="audio_transcribe_empty">Keine Sprache erkannt.</string>
+    <string name="audio_transcribe_details">Transkriptdetails</string>
+    <string name="audio_transcribe_unknown">Nicht gemeldet</string>
+    <string name="audio_transcribe_contract">Open Transcribe v%1$d</string>
+    <string name="audio_transcribe_engine">Engine · %1$s</string>
+    <string name="audio_transcribe_model_name">Modell · %1$s</string>
+    <string name="transcript_ready">Transkript fertig · Zur Nachricht</string>
+    <string name="transcript_processed">%1$s Audio verarbeitet</string>
+    <string name="transcript_dismiss">Verknüpfung ausblenden</string>
+    <string name="transcript_queued">Transkription vorgemerkt…</string>
+    <string name="transcript_again">Erneut transkribieren</string>
+    <string name="transcript_delete">Transkript löschen</string>
+    <string name="transcript_confirm">Transkript aus Signal löschen? Die Aufnahme und mögliche Kopien in der Transkriptionsapp bleiben erhalten.</string>
+    <string name="transcript_auto">Eingehende Sprachnachrichten automatisch transkribieren</string>
+    <string name="transcript_off">Aus</string>
+    <string name="transcript_consent">Welche App darf heruntergeladene Sprachnachrichten aus angenommenen Chats automatisch erhalten? Sie kann Aufnahmen speichern oder hochladen.</string>
+    <string name="transcript_error">Zugriff auf das Transkript fehlgeschlagen.</string>
+    <string name="transcript_live">Live</string>
+    <string name="transcript_follow">Zur aktuellen Abspielposition</string>
+</resources>
