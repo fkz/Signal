@@ -135,8 +135,10 @@ hash with `nix build .#deps` and verify the full build.
 On pushes to `main`, [ARM64 Preview](https://github.com/fkz/Signal/actions/workflows/preview.yml)
 runs alongside the release workflow. You can also start it manually. Only
 `main` can request signing. Review the commit and approve the preview's
-**signing** deployment separately. Download **Signal-Teilen-Preview-arm64**
-from that run and extract the APK. Previews never publish to F-Droid or
+**signing** deployment separately. While signed in to GitHub, tap
+**Download signed ARM64 preview APK** in the run summary and open
+`Signal-Teilen-Preview-arm64.apk` on your phone. The summary includes the
+SHA-256 checksum. The download expires after seven days. Previews never publish to F-Droid or
 advance the fork revision.
 
 The preview skips R8 optimization and obfuscation. It keeps debugging off
