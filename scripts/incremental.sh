@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $# == 1 && $1 == --preview ]] || { echo "Usage: scripts/incremental.sh --preview" >&2; exit 2; }
 mkdir -p .local
+echo "Preparing preview sources and tools with Nix"
 dev=$(scripts/nix-build.sh --dev --out-link .local/dev --print-out-paths)
+echo "Nix preparation finished in ${SECONDS}s"
 if [[ ! -e work ]]; then
   cp -r "$dev/work" work
   chmod -R u+w work
@@ -24,4 +26,5 @@ mkdir -p "$GRADLE_USER_HOME"
 cat "$dev/offline.gradle" scripts/preview.gradle > "$GRADLE_USER_HOME/init.gradle.new"
 mv "$GRADLE_USER_HOME/init.gradle.new" "$GRADLE_USER_HOME/init.gradle"
 python3 tests/test_audio_transcript.py
+echo "Starting offline Gradle preview build"
 bash scripts/build.sh
