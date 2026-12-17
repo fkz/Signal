@@ -1,0 +1,387 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 3532054..2441e9e 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -677,6 +677,11 @@
+             android:theme="@style/TextSecure.DarkNoActionBar"
+             android:windowSoftInputMode="stateHidden" />
+ 
++        <activity
++            android:name=".reactions.RecentReactionsActivity"
++            android:exported="false"
++            android:theme="@style/Theme.Signal.DayNight.NoActionBar" />
++
+         <activity
+             android:name=".starred.StarredMessagesActivity"
+             android:configChanges="touchscreen|keyboard|keyboardHidden|orientation|screenLayout|screenSize"
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/MainActivity.kt b/app/src/main/java/org/thoughtcrime/securesms/MainActivity.kt
+index 020ecfd..6b400ae 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/MainActivity.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/MainActivity.kt
+@@ -1175,6 +1175,10 @@ class MainActivity :
+       toolbarViewModel.markAllMessagesRead()
+     }
+ 
++    override fun onRecentReactionsClick() {
++      startActivity(Intent(this@MainActivity, org.thoughtcrime.securesms.reactions.RecentReactionsActivity::class.java))
++    }
++
+     override fun onFilterUnreadChatsClick() {
+       toolbarViewModel.setChatFilter(ConversationFilter.UNREAD)
+     }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
+index c958f88..27e53fd 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
+@@ -60,6 +60,70 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+     }
+   }
+ 
++  enum class FeedFilter { ALL, RECEIVED, SENT }
++
++  data class FeedEntry(
++    val id: Long,
++    val threadId: Long,
++    val chat: RecipientId,
++    val messageId: Long,
++    val reaction: ReactionRecord
++  )
++
++  /** Rank after filtering so a newer outgoing reaction cannot hide an incoming one. */
++  fun getRecentReactions(self: RecipientId, filter: FeedFilter, threadId: Long?): List<FeedEntry> {
++    val args = mutableListOf<String>()
++    val direction = when (filter) {
++      FeedFilter.ALL -> ""
++      FeedFilter.RECEIVED -> {
++        args.add(self.serialize())
++        args.add(self.serialize())
++        "AND r.author_id != ? AND m.from_recipient_id = ?"
++      }
++      FeedFilter.SENT -> {
++        args.add(self.serialize())
++        "AND r.author_id = ?"
++      }
++    }
++    val scope = if (threadId == null) "" else {
++      args.add(threadId.toString())
++      "AND m.thread_id = ?"
++    }
++    val rank = if (threadId == null) {
++      "ROW_NUMBER() OVER (PARTITION BY m.thread_id ORDER BY r.date_received DESC, r._id DESC)"
++    } else {
++      "1"
++    }
++    val query = """
++      SELECT * FROM (
++        SELECT r.*, m.thread_id, t.recipient_id, $rank AS position_in_chat
++        FROM reaction r
++        JOIN message m ON m._id = r.message_id
++        JOIN thread t ON t._id = m.thread_id
++        WHERE m.story_type = 0 AND m.parent_story_id <= 0 AND m.scheduled_date = -1
++          AND m.latest_revision_id IS NULL AND m.deleted_by IS NULL
++          $direction $scope
++      )
++      WHERE position_in_chat = 1
++      ORDER BY date_received DESC, _id DESC
++    """
++    return readableDatabase.rawQuery(query, args.toTypedArray()).use { cursor ->
++      buildList {
++        while (cursor.moveToNext()) {
++          add(
++            FeedEntry(
++              CursorUtil.requireLong(cursor, ID),
++              CursorUtil.requireLong(cursor, MessageTable.THREAD_ID),
++              RecipientId.from(CursorUtil.requireLong(cursor, ThreadTable.RECIPIENT_ID)),
++              CursorUtil.requireLong(cursor, MESSAGE_ID),
++              readReaction(cursor)
++            )
++          )
++        }
++      }
++    }
++  }
++
+   fun getReactions(messageId: MessageId): List<ReactionRecord> {
+     val query = "$MESSAGE_ID = ?"
+     val args = SqlUtil.buildArgs(messageId.id)
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt b/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt
+index 464d99b..5dd14c8 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt
+@@ -92,6 +92,7 @@ interface MainToolbarCallback {
+   fun onNewGroupClick()
+   fun onClearPassphraseClick()
+   fun onMarkReadClick()
++  fun onRecentReactionsClick()
+   fun onFilterUnreadChatsClick()
+   fun onClearUnreadChatsFilterClick()
+   fun onOpenArchiveClick()
+@@ -117,6 +118,7 @@ interface MainToolbarCallback {
+     override fun onNewGroupClick() = Unit
+     override fun onClearPassphraseClick() = Unit
+     override fun onMarkReadClick() = Unit
++    override fun onRecentReactionsClick() = Unit
+     override fun onFilterUnreadChatsClick() = Unit
+     override fun onClearUnreadChatsFilterClick() = Unit
+     override fun onOpenArchiveClick() = Unit
+@@ -758,6 +760,15 @@ private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCall
+     )
+   }
+ 
++  DropdownMenus.Item(
++    leadingIconResId = R.drawable.symbol_emoji_24,
++    text = { Text(stringResource(R.string.recent_reactions_title)) },
++    onClick = {
++      callback.onRecentReactionsClick()
++      onOptionSelected()
++    }
++  )
++
+   DropdownMenus.Item(
+     leadingIconResId = R.drawable.symbol_bell_sleep_24,
+     text = {
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
+new file mode 100644
+index 0000000..c501d4d
+--- /dev/null
++++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
+@@ -0,0 +1,203 @@
++package org.thoughtcrime.securesms.reactions
++
++import android.os.Bundle
++import android.text.format.DateUtils
++import android.widget.Toast
++import androidx.activity.compose.BackHandler
++import androidx.activity.compose.setContent
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.horizontalScroll
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.FilterChip
++import androidx.compose.material3.ListItem
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Scaffold
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.produceState
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.compose.runtime.collectAsState
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.lifecycleScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.signal.core.models.recipients.RecipientId
++import org.signal.core.ui.compose.Scaffolds
++import org.signal.core.ui.compose.SignalIcons
++import org.signal.core.ui.compose.theme.SignalTheme
++import org.thoughtcrime.securesms.PassphraseRequiredActivity
++import org.thoughtcrime.securesms.R
++import org.thoughtcrime.securesms.conversation.ConversationIntents
++import org.thoughtcrime.securesms.database.ReactionTable.FeedEntry
++import org.thoughtcrime.securesms.database.ReactionTable.FeedFilter
++import org.thoughtcrime.securesms.database.SignalDatabase
++import org.thoughtcrime.securesms.recipients.Recipient
++import org.signal.core.ui.R as CoreUiR
++
++class RecentReactionsActivity : PassphraseRequiredActivity() {
++  override fun onCreate(savedInstanceState: Bundle?, ready: Boolean) {
++    setContent {
++      SignalTheme {
++        Screen()
++      }
++    }
++  }
++
++  @OptIn(ExperimentalMaterial3Api::class)
++  @Composable
++  private fun Screen() {
++    var thread by rememberSaveable { mutableStateOf<Long?>(null) }
++    var title by rememberSaveable { mutableStateOf("") }
++    var filter by rememberSaveable { mutableStateOf(FeedFilter.ALL) }
++    val back: () -> Unit = { if (thread == null) finish() else thread = null }
++    BackHandler(enabled = thread != null, onBack = back)
++    Scaffold(
++      topBar = {
++        Scaffolds.DefaultTopAppBar(
++          title = if (thread == null) stringResource(R.string.recent_reactions_title) else title,
++          titleContent = { _, text -> Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
++          navigationIcon = SignalIcons.ArrowStart.imageVector,
++          navigationContentDescription = stringResource(CoreUiR.string.DefaultTopAppBar__navigate_up_content_description),
++          onNavigationClick = back
++        )
++      }
++    ) { padding ->
++      Column(Modifier.padding(padding)) {
++        Row(
++          modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
++          horizontalArrangement = Arrangement.spacedBy(8.dp)
++        ) {
++          for (option in FeedFilter.entries) {
++            val label = when (option) {
++              FeedFilter.ALL -> R.string.recent_reactions_all
++              FeedFilter.RECEIVED -> R.string.recent_reactions_received
++              FeedFilter.SENT -> R.string.recent_reactions_sent
++            }
++            FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(stringResource(label)) })
++          }
++        }
++        val state by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
++        if (state.isAtLeast(Lifecycle.State.STARTED)) {
++          key(thread, filter) {
++            Feed(thread, filter) { entry, name ->
++              if (thread == null) {
++                title = name
++                thread = entry.threadId
++              } else {
++                openMessage(entry)
++              }
++            }
++          }
++        }
++      }
++    }
++  }
++
++  @Composable
++  private fun Feed(thread: Long?, filter: FeedFilter, onClick: (FeedEntry, String) -> Unit) {
++    val result by produceState<Result<List<FeedEntry>>?>(null) {
++      value = withContext(Dispatchers.IO) {
++        runCatching { SignalDatabase.reactions.getRecentReactions(Recipient.self().id, filter, thread) }
++      }
++    }
++    val entries = result?.getOrNull()
++    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
++      when {
++        result == null -> CircularProgressIndicator()
++        entries == null -> Text(stringResource(R.string.recent_reactions_error))
++        entries.isEmpty() -> Text(stringResource(R.string.recent_reactions_empty))
++        else -> LazyColumn(Modifier.fillMaxSize()) {
++          items(entries, key = { it.id }) { entry ->
++            ReactionRow(entry, thread == null, onClick)
++          }
++        }
++      }
++    }
++  }
++
++  private data class Preview(val chat: String, val author: String, val text: String)
++
++  private fun preview(entry: FeedEntry): Preview? {
++    val record = SignalDatabase.messages.getMessageRecordOrNull(entry.messageId) ?: return null
++    if (record.isRemoteDelete) return null
++    fun name(id: RecipientId): String = if (id == Recipient.self().id) {
++      getString(R.string.recent_reactions_you)
++    } else {
++      Recipient.resolved(id).getDisplayName(this)
++    }
++    val body = if (record.isViewOnce || record.expiresIn > 0) "" else record.getDisplayBody(this).toString().take(160)
++    val snippet = when {
++      record.expiresIn > 0 -> getString(R.string.recent_reactions_disappearing)
++      body.isBlank() -> getString(R.string.recent_reactions_attachment)
++      else -> body
++    }
++    return Preview(name(entry.chat), name(entry.reaction.author), "${name(record.fromRecipient.id)}: $snippet")
++  }
++
++  @Composable
++  private fun ReactionRow(entry: FeedEntry, overview: Boolean, onClick: (FeedEntry, String) -> Unit) {
++    val loaded by produceState<Result<Preview?>?>(null, entry) {
++      value = withContext(Dispatchers.IO) { runCatching { preview(entry) } }
++    }
++    val row = loaded?.getOrNull()
++    if (loaded != null && row == null) {
++      Text(stringResource(R.string.recent_reactions_missing), modifier = Modifier.padding(16.dp))
++      return
++    }
++    val time = DateUtils.formatDateTime(this, entry.reaction.dateReceived, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
++    ListItem(
++      leadingContent = { Text(entry.reaction.emoji, style = MaterialTheme.typography.headlineSmall) },
++      headlineContent = {
++        Text(if (overview) row?.chat.orEmpty() else row?.author.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
++      },
++      supportingContent = {
++        if (row != null) {
++          Column {
++            Text(if (overview) "${row.author} · $time" else time, style = MaterialTheme.typography.labelMedium)
++            Text(row.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
++          }
++        }
++      },
++      modifier = Modifier.clickable(enabled = row != null) { if (row != null) onClick(entry, row.chat) }
++    )
++  }
++
++  private fun openMessage(entry: FeedEntry) {
++    lifecycleScope.launch {
++      val intent = withContext(Dispatchers.IO) {
++        val message = SignalDatabase.messages.getMessageRecordOrNull(entry.messageId) ?: return@withContext null
++        val position = SignalDatabase.messages.getMessagePositionInConversation(entry.threadId, message.dateReceived, message.fromRecipient.id)
++        if (position < 0) return@withContext null
++        ConversationIntents.createBuilderSync(this@RecentReactionsActivity, entry.chat, entry.threadId)
++          .withStartingPosition(position)
++          .build()
++      }
++      if (intent != null) {
++        startActivity(intent)
++      } else {
++        Toast.makeText(this@RecentReactionsActivity, R.string.recent_reactions_missing, Toast.LENGTH_SHORT).show()
++      }
++    }
++  }
++}
+diff --git a/app/src/main/res/values-de/recent_reactions.xml b/app/src/main/res/values-de/recent_reactions.xml
+new file mode 100644
+index 0000000..9420c6a
+--- /dev/null
++++ b/app/src/main/res/values-de/recent_reactions.xml
+@@ -0,0 +1,12 @@
++<resources>
++    <string name="recent_reactions_title">Letzte Reaktionen</string>
++    <string name="recent_reactions_all">Alle</string>
++    <string name="recent_reactions_received">Erhalten</string>
++    <string name="recent_reactions_sent">Gesendet</string>
++    <string name="recent_reactions_you">Du</string>
++    <string name="recent_reactions_attachment">Anhang</string>
++    <string name="recent_reactions_disappearing">Verschwindende Nachricht</string>
++    <string name="recent_reactions_empty">Keine Reaktionen für diesen Filter</string>
++    <string name="recent_reactions_missing">Nachricht nicht mehr verfügbar</string>
++    <string name="recent_reactions_error">Reaktionen konnten nicht geladen werden</string>
++</resources>
+diff --git a/app/src/main/res/values/recent_reactions.xml b/app/src/main/res/values/recent_reactions.xml
+new file mode 100644
+index 0000000..e0eb623
+--- /dev/null
++++ b/app/src/main/res/values/recent_reactions.xml
+@@ -0,0 +1,12 @@
++<resources>
++    <string name="recent_reactions_title">Recent reactions</string>
++    <string name="recent_reactions_all">All</string>
++    <string name="recent_reactions_received">Received</string>
++    <string name="recent_reactions_sent">Sent</string>
++    <string name="recent_reactions_you">You</string>
++    <string name="recent_reactions_attachment">Attachment</string>
++    <string name="recent_reactions_disappearing">Disappearing message</string>
++    <string name="recent_reactions_empty">No reactions for this filter</string>
++    <string name="recent_reactions_missing">Message no longer available</string>
++    <string name="recent_reactions_error">Could not load reactions</string>
++</resources>
