@@ -1160,10 +1160,10 @@ index 66db8bf..0e8e14f 100644
        }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptDetailsFragment.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptDetailsFragment.kt
 new file mode 100644
-index 0000000..2478256
+index 0000000..05232c8
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/conversation/TranscriptDetailsFragment.kt
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,158 @@
 +package org.thoughtcrime.securesms.conversation
 +
 +import android.content.ContextWrapper
@@ -1188,6 +1188,7 @@ index 0000000..2478256
 +import org.thoughtcrime.securesms.attachments.DatabaseAttachment
 +import org.thoughtcrime.securesms.components.AudioView
 +import org.thoughtcrime.securesms.components.FullScreenDialogFragment
++import org.thoughtcrime.securesms.components.PlaybackSpeedToggleTextView
 +import org.thoughtcrime.securesms.components.voice.VoiceNoteMediaControllerOwner
 +import org.thoughtcrime.securesms.database.AudioTranscript
 +import org.thoughtcrime.securesms.database.AudioTranscriptTable
@@ -1235,9 +1236,19 @@ index 0000000..2478256
 +      val (slide, transcript) = result
 +      showText(view, transcript)
 +      val controller = (activity as? VoiceNoteMediaControllerOwner)?.voiceNoteMediaController ?: return@launch
-+      val player = TranscriptPlayback(view, viewLifecycleOwner, checkNotNull(slide.uri), message, { isAdded }, fullScreen = true)
++      val uri = checkNotNull(slide.uri)
++      val player = TranscriptPlayback(view, viewLifecycleOwner, uri, message, { isAdded }, fullScreen = true)
 +      playback = player
 +      player.bind(transcript.segments)
++
++      val speedTarget = view.findViewById<View>(R.id.transcript_speed_target)
++      val speedToggle = view.findViewById<PlaybackSpeedToggleTextView>(R.id.transcript_speed)
++      speedTarget.setOnClickListener { speedToggle.performClick() }
++      speedToggle.playbackSpeedListener = object : PlaybackSpeedToggleTextView.PlaybackSpeedListener {
++        override fun onPlaybackSpeedChanged(speed: Float) {
++          controller.setPlaybackSpeed(uri, speed)
++        }
++      }
 +
 +      val audio = view.findViewById<AudioView>(R.id.audio_view)
 +      audio.setTint(view.context.getColor(R.color.conversation_item_incoming_audio_foreground_tint_normal))
@@ -1264,7 +1275,12 @@ index 0000000..2478256
 +          controller.stopPlaybackAndReset(audioUri)
 +        }
 +
-+        override fun onSpeedChanged(speed: Float, isPlaying: Boolean) = Unit
++        override fun onSpeedChanged(speed: Float, isPlaying: Boolean) {
++          // AudioView reports whether this URI is current, including while paused.
++          speedTarget.visibility = if (isPlaying) View.VISIBLE else View.GONE
++          if (isPlaying) speedToggle.setCurrentSpeed(speed) else speedToggle.clearRequestedSpeed()
++        }
++
 +        override fun onProgressUpdated(durationMillis: Long, playheadMillis: Long) = Unit
 +      }, false, false)
 +      controller.voiceNotePlaybackState.observe(viewLifecycleOwner, audio.playbackStateObserver)
@@ -2005,12 +2021,13 @@ index 0000000..0d981e7
 +</LinearLayout>
 diff --git a/app/src/main/res/layout/transcript_details_fragment.xml b/app/src/main/res/layout/transcript_details_fragment.xml
 new file mode 100644
-index 0000000..51273ce
+index 0000000..b5043cf
 --- /dev/null
 +++ b/app/src/main/res/layout/transcript_details_fragment.xml
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,103 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
 +    xmlns:tools="http://schemas.android.com/tools"
 +    tools:viewBindingIgnore="true"
 +    android:layout_width="match_parent"
@@ -2072,6 +2089,30 @@ index 0000000..51273ce
 +            android:layout_height="wrap_content"
 +            android:layout_weight="1"
 +            android:visibility="visible" />
++
++        <FrameLayout
++            android:id="@+id/transcript_speed_target"
++            android:layout_width="wrap_content"
++            android:layout_height="48dp"
++            android:minWidth="48dp"
++            android:visibility="gone">
++
++            <org.thoughtcrime.securesms.components.PlaybackSpeedToggleTextView
++                android:id="@+id/transcript_speed"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:layout_gravity="center"
++                android:background="@drawable/round_background"
++                android:gravity="center"
++                android:minWidth="30dp"
++                android:minHeight="20dp"
++                android:paddingStart="4dp"
++                android:paddingEnd="4dp"
++                android:textAppearance="@style/Signal.Text.LabelMedium"
++                android:textColor="@color/signal_colorOnSurfaceVariant"
++                app:backgroundTint="@color/signal_colorTransparentInverse1"
++                tools:text="1x" />
++        </FrameLayout>
 +
 +        <TextView
 +            android:id="@+id/transcript_live"
