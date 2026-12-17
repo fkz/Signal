@@ -1,5 +1,7 @@
 # Bird for Android
 
+[Install with F-Droid](#install-with-f-droid) · [Download the latest signed preview APK](https://fkz.github.io/Signal/preview/) (GitHub sign-in required)
+
 Bird is an unofficial ARM64 build of [Signal Android](https://github.com/signalapp/Signal-Android) that lets you share a single attachment, such as a voice message or photo, directly from a chat to another app. View-once media and albums are excluded.
 
 The Bird icon adapts [Kingfisher icon.svg](https://commons.wikimedia.org/wiki/File:Kingfisher_icon.svg) (vector by Hogweard, silhouette by W.carter, photo by Andreas Trepte) under [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/). The adapted icon is mirrored, recolored and paired with an envelope. The adapted icon artwork is also available under CC BY-SA 2.5.
@@ -146,19 +148,20 @@ SHA-256 checksum. The download expires after seven days. Previews never publish 
 advance the fork revision.
 
 The preview skips R8 optimization and obfuscation. It keeps debugging off
-and uses the release app ID, version code and signing certificate. Installing
-it replaces the existing app and uses its **live data**. Only test trusted
-commits. A preview can change your database, and installing the final APK
-does not undo those changes.
+and uses the release app ID, signing certificate and visible version name.
+Its Android version code is one lower than the corresponding release.
+For example, the preview of `8.39.2-fkz.13` uses `179412` and the release
+uses `179413`. F-Droid can offer the optimized release as an update once
+it is published and your repository index refreshes.
 
-Install the preview and then the release from the same commit manually.
-Android accepts an [equal version code](https://developer.android.com/google/play/app-updates#how-android-handles-app-updates).
-Do not uninstall between builds.
+Install the preview manually over the previous release. Android accepts an
+[equal version code](https://developer.android.com/google/play/app-updates#how-android-handles-app-updates).
+If you already installed the corresponding release, wait for the next preview.
+**Do not uninstall Bird.** The preview uses your existing app data and can
+change your database. Installing the final release does not undo those changes.
 
 ```bash
 adb install -r Signal-Teilen-Preview-arm64.apk
-# Once the optimized release is available
-adb install -r Signal-Teilen-arm64.apk
 ```
 
 For local previews, run `scripts/incremental.sh --preview` in a fresh
