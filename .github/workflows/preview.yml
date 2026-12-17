@@ -24,7 +24,21 @@ jobs:
         with:
           name: signal
           skipPush: true
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      # Share the large dependency transforms across patches and fork revisions.
+      # Keep the changing task cache separate to avoid uploading both every run.
+      - id: upstream
+        run: echo "commit=$(sed -n '2p' upstream.lock)" >> "$GITHUB_OUTPUT"
+      - name: Restore Gradle transforms and compiled build scripts
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .local/gradle/caches/*/transforms
+            .local/gradle/caches/*/generated-gradle-jars
+            .local/gradle/caches/*/kotlin-dsl
+            .local/gradle/caches/*/groovy-dsl
+          key: preview-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.upstream.outputs.commit }}-${{ hashFiles('flake.lock', 'flake.nix') }}
+      - name: Restore Gradle task outputs
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .local/gradle/caches/build-cache-1
           key: preview-gradle-v1-${{ runner.os }}-${{ github.sha }}

@@ -160,7 +160,9 @@ worktree. Nix prepares the patched source and pinned tools. Gradle then runs
 offline outside the Nix sandbox. Edit the sources in `work/` and repeat the
 command to reuse local outputs. The unsigned APK is in `out/unsigned.apk`.
 Save your edits as patches before moving `work/` aside if the inputs change.
-CI restores Gradle's task cache across runs. A cold build or changes to the
+CI restores Gradle task outputs across runs. It caches transformed dependencies
+and compiled build scripts separately for each upstream commit and Nix toolchain.
+A cold build or changes to the
 large app module can still take several minutes. The release workflow
 continues to use the isolated Nix build without the preview cache.
 
