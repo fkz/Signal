@@ -27,6 +27,6 @@ Scan the QR code on [Bird’s repository page](https://fkz.github.io/Signal/) to
 
 ## License
 
-Signal Android is licensed under the [AGPL-3.0](https://github.com/signalapp/Signal-Android/blob/v8.39.2/LICENSE). The patches are licensed under AGPL-3.0-only. When distributing builds, include the applicable license and make the complete corresponding source available.
+Signal Android and Bird’s code patches share the same [GNU AGPLv3](https://github.com/signalapp/Signal-Android/blob/v8.39.2/LICENSE) terms. When distributing builds, include the applicable license and make the complete corresponding source available.
 
 The Bird icon adapts [Kingfisher icon.svg](https://commons.wikimedia.org/wiki/File:Kingfisher_icon.svg) (vector by Hogweard, silhouette by W.carter, photo by Andreas Trepte) under [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/). The adapted icon is mirrored, recolored and paired with an envelope. The adapted icon artwork is also available under CC BY-SA 2.5.
