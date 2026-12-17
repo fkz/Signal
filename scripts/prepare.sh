@@ -11,9 +11,18 @@ if [[ ${1:-} != --existing ]]; then
 fi
 [[ $(git -C work rev-parse HEAD) == "${pin[1]}" ]] || { echo "Tag does not match pinned commit" >&2; exit 1; }
 grep -Fxq "val canonicalVersionName = \"${pin[0]#v}\"" work/app/build.gradle.kts
+empty=$(mktemp -d)
+trap 'rmdir "$empty"' EXIT
 for patch in patches/*.patch; do
   echo "Applying $patch"
   git -C work apply --index --whitespace=error "../$patch"
+  files=${patch%%-*}
+  if [[ -d $files ]]; then
+    # Diff against an empty directory so Git rejects existing targets.
+    # Strip b/patches/NNNN/ and accept diff's exit code 1 for differences.
+    { git diff --no-index --binary --dst-prefix=b/ -- "$empty" "$files" || [[ $? == 1 ]]; } |
+      git -C work apply -p3 --index --whitespace=error
+  fi
 done
 git -C work diff --cached --check
 git -C work diff --cached --stat

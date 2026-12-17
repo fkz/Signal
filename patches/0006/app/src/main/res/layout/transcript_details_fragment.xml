@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:viewBindingIgnore="true"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <org.thoughtcrime.securesms.conversation.TranscriptScrollView
+        android:id="@+id/transcript_timeline"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:paddingHorizontal="20dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/transcript_segments"
+                style="@style/Signal.Text.Body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="4dp"
+                android:paddingTop="16dp"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/transcript_text"
+                style="@style/Signal.Text.Body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="4dp"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/transcript_metadata"
+                style="@style/Signal.Text.Body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingVertical="32dp"
+                android:textSize="14sp"
+                android:textIsSelectable="true" />
+        </LinearLayout>
+    </org.thoughtcrime.securesms.conversation.TranscriptScrollView>
+
+    <LinearLayout
+        android:id="@+id/transcript_controls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <include
+            layout="@layout/conversation_item_received_audio"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:visibility="visible" />
+
+        <FrameLayout
+            android:id="@+id/transcript_speed_target"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:minWidth="48dp"
+            android:visibility="gone">
+
+            <org.thoughtcrime.securesms.components.PlaybackSpeedToggleTextView
+                android:id="@+id/transcript_speed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:background="@drawable/round_background"
+                android:gravity="center"
+                android:minWidth="30dp"
+                android:minHeight="20dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:textAppearance="@style/Signal.Text.LabelMedium"
+                android:textColor="@color/signal_colorOnSurfaceVariant"
+                app:backgroundTint="@color/signal_colorTransparentInverse1"
+                tools:text="1x" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/transcript_live"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:minWidth="64dp"
+            android:gravity="center"
+            android:text="@string/transcript_live"
+            android:contentDescription="@string/transcript_follow"
+            android:textStyle="bold"
+            android:background="?attr/selectableItemBackground"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>
