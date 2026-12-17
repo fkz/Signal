@@ -67,6 +67,142 @@ index 8da8fd0..35834f8 100644
        is LabsSettingsEvent.ImprovedMessageDeletionToggled -> {
          LabsSettingsRepository.setImprovedMessageDeletion(event.enabled)
          _state.update { it.copy(improvedMessageDeletion = event.enabled) }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt
+index e22554c..f6d538e 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt
+@@ -82,6 +82,8 @@ class ConversationSettingsRepository(
+     return SignalStore.internal.recipientDetails
+   }
+ 
++  fun isRecentReactionsEnabled(): Boolean = SignalStore.labs.recentReactions
++
+   fun isStarredMessagesEnabled(): Boolean {
+     return SignalStore.labs.starredMessages
+   }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsScreen.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsScreen.kt
+index 6bfdfea..e192995 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsScreen.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsScreen.kt
+@@ -62,6 +62,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.PREVIE
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.ROW_AVATAR_SIZE
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.ReportSpamRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.SoundsAndNotificationsRow
++import org.thoughtcrime.securesms.components.settings.conversation.shared.ReactionsRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.StarredMessagesRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.UnmuteDialog
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.callLogSection
+@@ -213,6 +214,10 @@ fun GroupSettingsScreen(
+         state = state.mediaRail,
+         onEvent = { onEvent(GroupSettingsEvent.MediaRailEvent(it)) }
+       )
++
++      if (state.recentReactionsEnabled && state.threadId > 0) {
++        item { ReactionsRow(state.threadId) }
++      }
+     }
+ 
+     membershipSection(state, onEvent)
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsState.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsState.kt
+index 1533673..c4c5e8c 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsState.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsState.kt
+@@ -26,6 +26,7 @@ data class GroupSettingsState(
+   val storyViewState: StoryViewState = StoryViewState.NONE,
+   val isDeprecatedOrUnregistered: Boolean = false,
+   val displayInternalRecipientDetails: Boolean = false,
++  val recentReactionsEnabled: Boolean = false,
+   val starredMessagesEnabled: Boolean = false,
+   val disappearingMessagesLifespan: Int = 0,
+   val canModifyBlockedState: Boolean = false,
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModel.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModel.kt
+index 2b23f27..4c63178 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModel.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModel.kt
+@@ -56,6 +56,7 @@ class GroupSettingsViewModel(
+     GroupSettingsState(
+       groupId = groupId,
+       isDeprecatedOrUnregistered = repository.isDeprecatedOrUnregistered(),
++      recentReactionsEnabled = repository.isRecentReactionsEnabled(),
+       starredMessagesEnabled = repository.isStarredMessagesEnabled(),
+       displayInternalRecipientDetails = repository.isInternalRecipientDetailsEnabled()
+     )
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt
+index a21cf90..49fcb84 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt
+@@ -46,6 +46,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.LargeI
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.RecipientRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.ReportSpamRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.SoundsAndNotificationsRow
++import org.thoughtcrime.securesms.components.settings.conversation.shared.ReactionsRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.StarredMessagesRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.UnmuteDialog
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.callLogSection
+@@ -199,6 +200,10 @@ fun IndividualSettingsScreen(
+       onEvent = { onEvent(IndividualSettingsEvent.MediaRailEvent(it)) }
+     )
+ 
++    if (state.recentReactionsEnabled && state.threadId > 0) {
++      item { ReactionsRow(state.threadId) }
++    }
++
+     badgeSection(state, onEvent)
+     groupsInCommonSection(state, onEvent)
+ 
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt
+index fbad94d..50acc92 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt
+@@ -22,6 +22,7 @@ data class IndividualSettingsState(
+   val isDeprecatedOrUnregistered: Boolean = false,
+   val linkedDeviceCount: Int? = null,
+   val displayInternalRecipientDetails: Boolean = false,
++  val recentReactionsEnabled: Boolean = false,
+   val starredMessagesEnabled: Boolean = false,
+   val disappearingMessagesLifespan: Int = 0,
+   val canModifyBlockedState: Boolean = false,
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt
+index 005957a..af4b634 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt
+@@ -58,6 +58,7 @@ class IndividualSettingsViewModel(
+   private val _state = MutableStateFlow(
+     IndividualSettingsState(
+       isDeprecatedOrUnregistered = repository.isDeprecatedOrUnregistered(),
++      recentReactionsEnabled = repository.isRecentReactionsEnabled(),
+       starredMessagesEnabled = repository.isStarredMessagesEnabled(),
+       displayInternalRecipientDetails = repository.isInternalRecipientDetailsEnabled()
+     )
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/CommonSettingsRows.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/CommonSettingsRows.kt
+index 3721ff3..3d85046 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/CommonSettingsRows.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/CommonSettingsRows.kt
+@@ -23,6 +23,7 @@ import org.signal.core.ui.compose.Previews
+ import org.signal.core.ui.compose.Rows
+ import org.signal.core.ui.util.ExpirationUtil
+ import org.thoughtcrime.securesms.R
++import org.thoughtcrime.securesms.reactions.RecentReactionsActivity
+ import kotlin.time.Duration.Companion.days
+ import kotlin.time.Duration.Companion.hours
+ import org.signal.appsettings.R as AppSettingsR
+@@ -76,6 +77,16 @@ fun SoundsAndNotificationsRow(
+   )
+ }
+ 
++@Composable
++fun ReactionsRow(threadId: Long) {
++  val context = LocalContext.current
++  Rows.TextRow(
++    text = stringResource(R.string.recent_reactions_chat),
++    icon = painterResource(R.drawable.symbol_emoji_24),
++    onClick = { context.startActivity(RecentReactionsActivity.forChat(context, threadId)) }
++  )
++}
++
+ @Composable
+ fun StarredMessagesRow(
+   onClick: () -> Unit,
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
 index c958f88..27e53fd 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
@@ -182,12 +318,14 @@ index 464d99b..59b9ff2 100644
      text = {
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
 new file mode 100644
-index 0000000..269c985
+index 0000000..70fc269
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,222 @@
 +package org.thoughtcrime.securesms.reactions
 +
++import android.content.Context
++import android.content.Intent
 +import android.os.Bundle
 +import android.text.format.DateUtils
 +import android.widget.Toast
@@ -245,6 +383,17 @@ index 0000000..269c985
 +import org.signal.core.ui.R as CoreUiR
 +
 +class RecentReactionsActivity : PassphraseRequiredActivity() {
++  companion object {
++    private const val EXTRA_THREAD = "recent_reactions.thread"
++
++    fun forChat(context: Context, threadId: Long): Intent {
++      require(threadId > 0)
++      return Intent(context, RecentReactionsActivity::class.java).putExtra(EXTRA_THREAD, threadId)
++    }
++  }
++
++  private val initialThread by lazy { intent.getLongExtra(EXTRA_THREAD, -1L).takeIf { it > 0 } }
++
 +  override fun onCreate(savedInstanceState: Bundle?, ready: Boolean) {
 +    if (!SignalStore.labs.recentReactions) {
 +      finish()
@@ -261,11 +410,11 @@ index 0000000..269c985
 +  @OptIn(ExperimentalMaterial3Api::class)
 +  @Composable
 +  private fun Screen() {
-+    var thread by rememberSaveable { mutableStateOf<Long?>(null) }
-+    var title by rememberSaveable { mutableStateOf("") }
++    var thread by rememberSaveable { mutableStateOf<Long?>(initialThread) }
++    var title by rememberSaveable { mutableStateOf(getString(R.string.recent_reactions_chat)) }
 +    var filter by rememberSaveable { mutableStateOf(FeedFilter.ALL) }
-+    val back: () -> Unit = { if (thread == null) finish() else thread = null }
-+    BackHandler(enabled = thread != null, onBack = back)
++    val back: () -> Unit = { if (thread == initialThread) finish() else thread = null }
++    BackHandler(enabled = thread != initialThread, onBack = back)
 +    Scaffold(
 +      topBar = {
 +        Scaffolds.DefaultTopAppBar(
@@ -397,10 +546,10 @@ index 0000000..269c985
 +}
 diff --git a/app/src/main/res/values-de/recent_reactions.xml b/app/src/main/res/values-de/recent_reactions.xml
 new file mode 100644
-index 0000000..9420c6a
+index 0000000..fd7658f
 --- /dev/null
 +++ b/app/src/main/res/values-de/recent_reactions.xml
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,13 @@
 +<resources>
 +    <string name="recent_reactions_title">Letzte Reaktionen</string>
 +    <string name="recent_reactions_all">Alle</string>
@@ -412,13 +561,14 @@ index 0000000..9420c6a
 +    <string name="recent_reactions_empty">Keine Reaktionen für diesen Filter</string>
 +    <string name="recent_reactions_missing">Nachricht nicht mehr verfügbar</string>
 +    <string name="recent_reactions_error">Reaktionen konnten nicht geladen werden</string>
++    <string name="recent_reactions_chat">Reaktionen</string>
 +</resources>
 diff --git a/app/src/main/res/values/recent_reactions.xml b/app/src/main/res/values/recent_reactions.xml
 new file mode 100644
-index 0000000..e0eb623
+index 0000000..fa939ca
 --- /dev/null
 +++ b/app/src/main/res/values/recent_reactions.xml
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,13 @@
 +<resources>
 +    <string name="recent_reactions_title">Recent reactions</string>
 +    <string name="recent_reactions_all">All</string>
@@ -430,6 +580,7 @@ index 0000000..e0eb623
 +    <string name="recent_reactions_empty">No reactions for this filter</string>
 +    <string name="recent_reactions_missing">Message no longer available</string>
 +    <string name="recent_reactions_error">Could not load reactions</string>
++    <string name="recent_reactions_chat">Reactions</string>
 +</resources>
 diff --git a/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt b/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt
 index df30402..1110e56 100644
@@ -452,6 +603,58 @@ index df30402..1110e56 100644
    @Test
    fun `ImprovedMessageDeletionToggled persists and updates state`() = runTest(testDispatcher) {
      val viewModel = LabsSettingsViewModel(parentEventEmitter = { navigationEvents += it })
+diff --git a/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModelTest.kt b/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModelTest.kt
+index 847dfaa..0736507 100644
+--- a/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModelTest.kt
++++ b/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModelTest.kt
+@@ -67,6 +67,7 @@ class GroupSettingsViewModelTest {
+ 
+     every { repository.isDeprecatedOrUnregistered() } returns false
+     every { repository.isStarredMessagesEnabled() } returns false
++    every { repository.isRecentReactionsEnabled() } returns false
+     every { repository.isInternalRecipientDetailsEnabled() } returns false
+     every { repository.isStoriesFeatureEnabled() } returns false
+     every { repository.isAddToStoryAvailable() } returns true
+@@ -100,6 +101,13 @@ class GroupSettingsViewModelTest {
+     return actions
+   }
+ 
++  @Test
++  fun `recent reactions follow the Labs preference`() = runTest(testDispatcher) {
++    assertFalse(createViewModel().state.value.recentReactionsEnabled)
++    every { repository.isRecentReactionsEnabled() } returns true
++    assertTrue(createViewModel().state.value.recentReactionsEnabled)
++  }
++
+   @Test
+   fun `group details populate the state`() = runTest(testDispatcher) {
+     val viewModel = createViewModel()
+diff --git a/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModelTest.kt b/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModelTest.kt
+index fc8f28d..bd9ee9c 100644
+--- a/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModelTest.kt
++++ b/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModelTest.kt
+@@ -70,6 +70,7 @@ class IndividualSettingsViewModelTest {
+ 
+     every { repository.isDeprecatedOrUnregistered() } returns false
+     every { repository.isStarredMessagesEnabled() } returns false
++    every { repository.isRecentReactionsEnabled() } returns false
+     every { repository.isInternalRecipientDetailsEnabled() } returns false
+     every { repository.isStoriesFeatureEnabled() } returns false
+     every { repository.isBlockable(any()) } returns true
+@@ -110,6 +111,13 @@ class IndividualSettingsViewModelTest {
+     return actions
+   }
+ 
++  @Test
++  fun `recent reactions follow the Labs preference`() = runTest(testDispatcher) {
++    assertFalse(createViewModel().state.value.recentReactionsEnabled)
++    every { repository.isRecentReactionsEnabled() } returns true
++    assertTrue(createViewModel().state.value.recentReactionsEnabled)
++  }
++
+   @Test
+   fun `recipient updates populate the call bar`() = runTest(testDispatcher) {
+     val viewModel = createViewModel()
 diff --git a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt
 index 054b8c9..92143a2 100644
 --- a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt
