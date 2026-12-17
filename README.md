@@ -132,6 +132,10 @@ hash with `nix build .#deps` and verify the full build.
 
 ## Fast preview for manual installation
 
+Bookmark [the latest signed preview](https://fkz.github.io/Signal/preview/) on your phone.
+Open it while signed in to GitHub. It redirects to the newest available APK
+from a successful preview build on `main`. Downloads expire after seven days.
+
 On pushes to `main`, [ARM64 Preview](https://github.com/fkz/Signal/actions/workflows/preview.yml)
 runs alongside the release workflow. You can also start it manually. Only
 `main` can request signing. Review the commit and approve the preview's

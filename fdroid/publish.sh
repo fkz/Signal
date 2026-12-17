@@ -81,6 +81,7 @@ jarsigner -verify repo/index-v1.jar
 jq -e --arg v "$latest" --arg name "$name" '.packages["io.github.fkz.signal"].versions | any(.manifest.versionCode == ($v|tonumber) and .manifest.versionName == $name)' repo/index-v2.json
 mkdir -p "$RUNNER_TEMP/public/fdroid"
 cp -r repo "$RUNNER_TEMP/public/fdroid/"
+cp -r "$src/preview" "$RUNNER_TEMP/public/"
 cp ../{index.html,repo.png,versions.txt} "$RUNNER_TEMP/public/"
 test "$(du -sb "$RUNNER_TEMP/public" | cut -f1)" -lt 990000000
 if [[ -n ${GITHUB_OUTPUT:-} ]]; then
