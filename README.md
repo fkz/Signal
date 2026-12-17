@@ -14,14 +14,16 @@ Bird saves transcripts locally and never sends them to the chat. Scrib processes
 
 For hands-free transcription, turn on **Settings → Chats → Automatically transcribe incoming voice messages**. This sends downloaded voice messages from accepted chats to your chosen app, **including disappearing messages**. It’s off by default. View-once messages are always excluded.
 
-## Get Bird
+## Install with F-Droid
 
-- **[F-Droid](https://fkz.github.io/Signal/)** — Scan the QR code to add Bird’s repository, then install Bird. Check the repository key’s SHA-256 fingerprint below.
-- **[Signed preview APK](https://fkz.github.io/Signal/preview/)** — Sign in to GitHub and open the APK on your phone. Install over Bird without uninstalling it. Previews can change your database, and installing a release won’t undo those changes.
+Scan the QR code on [Bird’s repository page](https://fkz.github.io/Signal/) to add it to F-Droid. Then search for **Bird** and tap **Install**.
 
-```text
-BACC588E78F6BA9EE14C61C58FF6E125F2B0C4971AE7509E01F571B1D9F4A2E3
-```
+<details>
+<summary>Preview builds for testing</summary>
+
+[Download the signed preview APK](https://fkz.github.io/Signal/preview/) (GitHub sign-in required). Install it over Bird without uninstalling. Previews can change your database, and installing a release won’t undo those changes.
+
+</details>
 
 ## License
 
