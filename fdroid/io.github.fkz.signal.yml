@@ -4,9 +4,25 @@ License: AGPL-3.0-only
 SourceCode: https://github.com/fkz/Signal
 IssueTracker: https://github.com/fkz/Signal/issues
 Name: Bird
-Summary: Unofficial Signal Android build with attachment sharing
+Summary: Read voice messages in your chats and follow along as they play
 Description: |
-  Share individual attachments and view locally known linked device counts.
-  Includes experimental Labs settings. ARM64 only.
-  Uses separate app storage. Registering your existing Signal number can
-  disconnect your current primary device.
+  Bird is an unofficial fork of Signal for ARM64 Android devices. It is
+  independent of Signal. Use it at your own risk.
+
+  To transcribe voice messages offline, install Scrib (https://github.com/23rd/Scrib).
+  Open Scrib and choose your language to download a speech model. In Bird,
+  press and hold a downloaded voice message, tap Transcribe and choose Scrib.
+
+  Read the transcript below the player or tap Transcript details to open it
+  full screen. If the transcript includes timestamps, tap a line to start
+  playback there.
+
+  Bird saves transcripts on your phone and never sends them to the chat.
+  Scrib processes audio on your device. Other Open Transcribe apps may
+  store or upload recordings.
+
+  To transcribe incoming voice messages automatically, open Settings → Chats
+  and turn on Automatically transcribe incoming voice messages. This is off
+  by default. When enabled, Bird sends downloaded voice messages from
+  accepted chats to your chosen app, including disappearing messages.
+  View-once messages are always excluded.
