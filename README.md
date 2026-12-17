@@ -4,11 +4,11 @@ Bird lets you read voice messages in your chats and follow along as they play. I
 
 ## Transcribe a voice message
 
-1. Install an app that supports the [Open Transcribe API](https://github.com/23rd/Scrib/blob/master/CONTRACT.md) and set up a local model. In Anti-Vocale, enable **Settings → Automation → Open Transcribe API**.
-2. In Bird, press and hold a downloaded voice message, tap **Transcribe** and choose an app you trust.
+1. Install [Scrib](https://github.com/23rd/Scrib), an Android app that transcribes speech offline. Open Scrib and choose your language to download a local model.
+2. In Bird, press and hold a downloaded voice message, tap **Transcribe** and choose **Scrib**.
 3. Read the transcript below the player or tap **Transcript details** for a full-screen view. If the app provides timestamps, tap a line to play from there.
 
-Bird saves transcripts locally and never sends them to the chat. The transcription app receives the recording and may store or upload it.
+Bird saves transcripts locally and never sends them to the chat. Scrib processes audio on your phone with a local model. Other [Open Transcribe](https://github.com/23rd/Scrib/blob/master/CONTRACT.md) apps may store or upload recordings.
 
 For hands-free transcription, turn on **Settings → Chats → Automatically transcribe incoming voice messages**. This sends downloaded voice messages from accepted chats to your chosen app, **including disappearing messages**. It’s off by default. View-once messages are always excluded.
 
