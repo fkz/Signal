@@ -28,3 +28,10 @@ mv "$GRADLE_USER_HOME/init.gradle.new" "$GRADLE_USER_HOME/init.gradle"
 python3 tests/test_audio_transcript.py
 echo "Starting offline Gradle preview build"
 bash scripts/build.sh
+
+# Check the packaged version independently of the preview Gradle hook.
+base=$(sed -n 's/^val canonicalVersionCode = \([0-9]\+\)$/\1/p' work/app/build.gradle.kts)
+revision=$(sed -n '3p' upstream.lock)
+[[ $base =~ ^[0-9]+$ && $revision =~ ^[1-9][0-9]?$ ]]
+expected=$((base * 100 + revision - 1))
+grep -F "package: name='io.github.fkz.signal' versionCode='$expected'" out/badging.txt

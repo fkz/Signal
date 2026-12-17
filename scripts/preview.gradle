@@ -5,6 +5,14 @@ beforeProject { project ->
             def release = android.buildTypes.getByName("release")
             release.shrinkResources = false
             release.minifyEnabled = false
+
+            // Register after the fork has assigned its release code in app/build.gradle.kts.
+            def components = project.androidComponents
+            components.onVariants(components.selector().withName("githubProdRelease")) { variant ->
+                variant.outputs.each { output ->
+                    output.versionCode.set(output.versionCode.get() - 1)
+                }
+            }
         }
     }
 }
