@@ -1,9 +1,9 @@
 ---
 name: signal-update
-description: Check fkz/Signal (Signal Teilen for Android) for stable Signal Android releases, port its patches, and diagnose or resume update builds. Use for both scheduled checks and manual updates.
+description: Check fkz/Signal (Bird for Android) for stable Signal Android releases, port its patches, and diagnose or resume update builds. Use for both scheduled checks and manual updates.
 ---
 
-# Update Signal Teilen
+# Update Bird
 
 Use a fresh clone of https://github.com/fkz/Signal.git at `origin/main` with SHA-256 support. Read the README and inspect the current build workflow. Use public endpoints for reads. For status requests, report findings without changing anything.
 
@@ -21,7 +21,7 @@ The checker compares the pinned version with the latest published stable GitHub 
 
 1. Verify the release tag, its resolved commit and the version name. Compare `canonicalVersionCode` in `app/build.gradle.kts` at the old and new upstream commits. Write the new tag, full commit ID, revision `1`, the Nix fetchgit SHA-256 (including the original commit object, excluding Git packfiles) and the recursive Maven repository SHA-256 (both hashes in SRI format) to `upstream.lock`, one per line. Confirm that the resulting Android version code increases (upstream code × 100 + revision).
 2. Run `scripts/prepare.sh` in a clean checkout. Resolve mechanical patch conflicts and repeat the check from a clean tree. Preserve `io.github.fkz.signal`, ARM64 support and sharing for individual attachments. Keep view-once media and albums excluded. Verify the official SHA-256 checksum for the exact Gradle distribution.
-3. Refresh the source and Maven hashes as described in the README. Check upstream dependency changes before accepting a new Maven hash. For a confirmed hash mismatch in the matching signal-maven derivation, update line 5 of `upstream.lock` and retest the new commit. Stop if the difference is unexplained or the result changes again with identical inputs.
+3. To recalculate a hash, temporarily set only its line to `sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`. Use `scripts/nix-build.sh --source --no-link -L` for line 4, then `scripts/nix-build.sh --deps --no-link -L` for line 5. Verify the source commit before recording its hash. Never commit placeholder hashes. Check upstream dependency changes before accepting a new Maven hash. For a confirmed hash mismatch in the matching signal-maven derivation, update line 5 of `upstream.lock` and retest the new commit. Stop if the difference is unexplained or the result changes again with identical inputs.
 4. Keep all safety checks in place. Stop and report any moved tag, ambiguous behavior change or required workflow change. Review the diff and commit only `upstream.lock` and necessary files under `patches/*.patch`.
 
 ## Test and promote
