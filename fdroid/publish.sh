@@ -59,8 +59,8 @@ actual=$(keytool -exportcert -alias repo -keystore "$ks" -storepass:env FDROID_P
 [[ "${actual^^}" == "$fp" ]]
 cat > config.yml <<CONFIG
 repo_url: $url
-repo_name: Signal Teilen
-repo_description: Unofficial ARM64 builds of Signal Teilen
+repo_name: Bird
+repo_description: Unofficial ARM64 builds of Bird
 repo_keyalias: repo
 keystore: $ks
 keystorepass: '$FDROID_PASSWORD'
