@@ -29,6 +29,44 @@ index 020ecfd..6b400ae 100644
      override fun onFilterUnreadChatsClick() {
        toolbarViewModel.setChatFilter(ConversationFilter.UNREAD)
      }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt
+index a7bd52e..c37de8e 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt
+@@ -20,6 +20,7 @@ object LabsSettingsRepository {
+       incognito = SignalStore.labs.incognito,
+       betterSearch = SignalStore.labs.betterSearch,
+       starredMessages = SignalStore.labs.starredMessages,
++      recentReactions = SignalStore.labs.recentReactions,
+       improvedMessageDeletion = SignalStore.labs.improvedMessageDeletion,
+       composeChatList = SignalStore.labs.composeChatList
+     )
+@@ -45,6 +46,10 @@ object LabsSettingsRepository {
+     SignalStore.labs.starredMessages = enabled
+   }
+ 
++  fun setRecentReactions(enabled: Boolean) {
++    SignalStore.labs.recentReactions = enabled
++  }
++
+   fun setImprovedMessageDeletion(enabled: Boolean) {
+     SignalStore.labs.improvedMessageDeletion = enabled
+   }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModel.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModel.kt
+index 8da8fd0..35834f8 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModel.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModel.kt
+@@ -55,6 +55,10 @@ class LabsSettingsViewModel(
+         LabsSettingsRepository.setStarredMessages(event.enabled)
+         _state.update { it.copy(starredMessages = event.enabled) }
+       }
++      is LabsSettingsEvent.RecentReactionsToggled -> {
++        LabsSettingsRepository.setRecentReactions(event.enabled)
++        _state.update { it.copy(recentReactions = event.enabled) }
++      }
+       is LabsSettingsEvent.ImprovedMessageDeletionToggled -> {
+         LabsSettingsRepository.setImprovedMessageDeletion(event.enabled)
+         _state.update { it.copy(improvedMessageDeletion = event.enabled) }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
 index c958f88..27e53fd 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
@@ -105,7 +143,7 @@ index c958f88..27e53fd 100644
      val query = "$MESSAGE_ID = ?"
      val args = SqlUtil.buildArgs(messageId.id)
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt b/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt
-index 464d99b..5dd14c8 100644
+index 464d99b..59b9ff2 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt
 @@ -92,6 +92,7 @@ interface MainToolbarCallback {
@@ -124,28 +162,30 @@ index 464d99b..5dd14c8 100644
      override fun onFilterUnreadChatsClick() = Unit
      override fun onClearUnreadChatsFilterClick() = Unit
      override fun onOpenArchiveClick() = Unit
-@@ -758,6 +760,15 @@ private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCall
+@@ -758,6 +760,17 @@ private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCall
      )
    }
  
-+  DropdownMenus.Item(
-+    leadingIconResId = R.drawable.symbol_emoji_24,
-+    text = { Text(stringResource(R.string.recent_reactions_title)) },
-+    onClick = {
-+      callback.onRecentReactionsClick()
-+      onOptionSelected()
-+    }
-+  )
++  if (SignalStore.labs.recentReactions) {
++    DropdownMenus.Item(
++      leadingIconResId = R.drawable.symbol_emoji_24,
++      text = { Text(stringResource(R.string.recent_reactions_title)) },
++      onClick = {
++        callback.onRecentReactionsClick()
++        onOptionSelected()
++      }
++    )
++  }
 +
    DropdownMenus.Item(
      leadingIconResId = R.drawable.symbol_bell_sleep_24,
      text = {
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
 new file mode 100644
-index 0000000..c501d4d
+index 0000000..269c985
 --- /dev/null
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,209 @@
 +package org.thoughtcrime.securesms.reactions
 +
 +import android.os.Bundle
@@ -200,11 +240,17 @@ index 0000000..c501d4d
 +import org.thoughtcrime.securesms.database.ReactionTable.FeedEntry
 +import org.thoughtcrime.securesms.database.ReactionTable.FeedFilter
 +import org.thoughtcrime.securesms.database.SignalDatabase
++import org.thoughtcrime.securesms.keyvalue.SignalStore
 +import org.thoughtcrime.securesms.recipients.Recipient
 +import org.signal.core.ui.R as CoreUiR
 +
 +class RecentReactionsActivity : PassphraseRequiredActivity() {
 +  override fun onCreate(savedInstanceState: Bundle?, ready: Boolean) {
++    if (!SignalStore.labs.recentReactions) {
++      finish()
++      return
++    }
++
 +    setContent {
 +      SignalTheme {
 +        Screen()
@@ -385,3 +431,112 @@ index 0000000..e0eb623
 +    <string name="recent_reactions_missing">Message no longer available</string>
 +    <string name="recent_reactions_error">Could not load reactions</string>
 +</resources>
+diff --git a/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt b/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt
+index df30402..1110e56 100644
+--- a/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt
++++ b/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt
+@@ -121,6 +121,16 @@ class LabsSettingsViewModelTest {
+     assertThat(viewModel.state.value).isEqualTo(INITIAL_STATE.copy(starredMessages = true))
+   }
+ 
++  @Test
++  fun `RecentReactionsToggled persists and updates state`() = runTest(testDispatcher) {
++    val viewModel = LabsSettingsViewModel(parentEventEmitter = { navigationEvents += it })
++
++    viewModel.onEvent(LabsSettingsEvent.RecentReactionsToggled(true))
++
++    verify { LabsSettingsRepository.setRecentReactions(true) }
++    assertThat(viewModel.state.value).isEqualTo(INITIAL_STATE.copy(recentReactions = true))
++  }
++
+   @Test
+   fun `ImprovedMessageDeletionToggled persists and updates state`() = runTest(testDispatcher) {
+     val viewModel = LabsSettingsViewModel(parentEventEmitter = { navigationEvents += it })
+diff --git a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt
+index 054b8c9..92143a2 100644
+--- a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt
++++ b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt
+@@ -28,6 +28,9 @@ sealed interface LabsSettingsEvent {
+   /** The user flipped the starred messages toggle. */
+   data class StarredMessagesToggled(val enabled: Boolean) : LabsSettingsEvent
+ 
++  /** The user flipped the recent reactions toggle. */
++  data class RecentReactionsToggled(val enabled: Boolean) : LabsSettingsEvent
++
+   /** The user flipped the improved message deletion toggle. */
+   data class ImprovedMessageDeletionToggled(val enabled: Boolean) : LabsSettingsEvent
+ 
+diff --git a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsScreen.kt b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsScreen.kt
+index f7a67f0..32a4576 100644
+--- a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsScreen.kt
++++ b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsScreen.kt
+@@ -39,6 +39,7 @@ object LabsSettingsTestTags {
+   const val ROW_INCOGNITO = "row-incognito"
+   const val ROW_BETTER_SEARCH = "row-better-search"
+   const val ROW_STARRED_MESSAGES = "row-starred-messages"
++  const val ROW_RECENT_REACTIONS = "row-recent-reactions"
+   const val ROW_IMPROVED_MESSAGE_DELETION = "row-improved-message-deletion"
+   const val ROW_COMPOSE_CHAT_LIST = "row-compose-chat-list"
+ }
+@@ -118,6 +119,16 @@ fun LabsSettingsScreen(
+         )
+       }
+ 
++      item {
++        Rows.ToggleRow(
++          checked = state.recentReactions,
++          text = "Recent reactions",
++          label = "Show recent reactions in the chat list menu. Browse by chat or filter by received and sent reactions.",
++          onCheckChanged = { onEvent(LabsSettingsEvent.RecentReactionsToggled(it)) },
++          modifier = Modifier.testTag(LabsSettingsTestTags.ROW_RECENT_REACTIONS)
++        )
++      }
++
+       item {
+         Rows.ToggleRow(
+           checked = state.improvedMessageDeletion,
+diff --git a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsState.kt b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsState.kt
+index 5c6f3b2..eb98045 100644
+--- a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsState.kt
++++ b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsState.kt
+@@ -16,6 +16,7 @@ data class LabsSettingsState(
+   val incognito: Boolean = false,
+   val betterSearch: Boolean = false,
+   val starredMessages: Boolean = false,
++  val recentReactions: Boolean = false,
+   val improvedMessageDeletion: Boolean = false,
+   val composeChatList: Boolean = false
+ )
+diff --git a/feature/app-settings/src/test/java/org/signal/appsettings/labs/LabsSettingsScreenTest.kt b/feature/app-settings/src/test/java/org/signal/appsettings/labs/LabsSettingsScreenTest.kt
+index 9c17016..f93710c 100644
+--- a/feature/app-settings/src/test/java/org/signal/appsettings/labs/LabsSettingsScreenTest.kt
++++ b/feature/app-settings/src/test/java/org/signal/appsettings/labs/LabsSettingsScreenTest.kt
+@@ -50,6 +50,7 @@ class LabsSettingsScreenTest {
+       LabsSettingsTestTags.ROW_INCOGNITO to LabsSettingsEvent.IncognitoToggled(true),
+       LabsSettingsTestTags.ROW_BETTER_SEARCH to LabsSettingsEvent.BetterSearchToggled(true),
+       LabsSettingsTestTags.ROW_STARRED_MESSAGES to LabsSettingsEvent.StarredMessagesToggled(true),
++      LabsSettingsTestTags.ROW_RECENT_REACTIONS to LabsSettingsEvent.RecentReactionsToggled(true),
+       LabsSettingsTestTags.ROW_IMPROVED_MESSAGE_DELETION to LabsSettingsEvent.ImprovedMessageDeletionToggled(true),
+       LabsSettingsTestTags.ROW_COMPOSE_CHAT_LIST to LabsSettingsEvent.ComposeChatListToggled(true)
+     )
+diff --git a/lib/storage/src/main/java/org/signal/storage/keyvalue/LabsValues.kt b/lib/storage/src/main/java/org/signal/storage/keyvalue/LabsValues.kt
+index a42b64b..4f0baf5 100644
+--- a/lib/storage/src/main/java/org/signal/storage/keyvalue/LabsValues.kt
++++ b/lib/storage/src/main/java/org/signal/storage/keyvalue/LabsValues.kt
+@@ -7,6 +7,7 @@ class LabsValues(store: KeyValueStore, private val isInternalUser: () -> Boolean
+     const val INCOGNITO: String = "labs.incognito"
+     const val BETTER_SEARCH: String = "labs.better_search"
+     const val STARRED_MESSAGES: String = "labs.starred_messages"
++    const val RECENT_REACTIONS: String = "labs.bird_recent_reactions"
+     const val MUTE_BREAKTHROUGH_NOTIFICATIONS: String = "labs.mute_breakthrough_notifications"
+     const val IMPROVED_MESSAGE_DELETION: String = "labs.improved_message_deletion"
+     const val COMPOSE_CHAT_LIST: String = "labs.compose_chat_list"
+@@ -27,6 +28,8 @@ class LabsValues(store: KeyValueStore, private val isInternalUser: () -> Boolean
+ 
+   var starredMessages by booleanValue(STARRED_MESSAGES, true).falseForExternalUsers()
+ 
++  var recentReactions by booleanValue(RECENT_REACTIONS, false).falseForExternalUsers()
++
+   var improvedMessageDeletion by booleanValue(IMPROVED_MESSAGE_DELETION, true).falseForExternalUsers()
+ 
+   var composeChatList by booleanValue(COMPOSE_CHAT_LIST, false).falseForExternalUsers()
