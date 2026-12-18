@@ -24,4 +24,11 @@
     <string name="transcript_error">Zugriff auf das Transkript fehlgeschlagen.</string>
     <string name="transcript_live">Live</string>
     <string name="transcript_follow">Zur aktuellen Abspielposition</string>
+    <string name="transcript_language">Gesprochene Sprache</string>
+    <string name="transcript_detect">Automatisch erkennen</string>
+    <string name="transcript_default">App-Standard</string>
+    <string name="transcript_languages_failed">Sprachen konnten nicht von der Transkriptionsapp geladen werden.</string>
+    <string name="transcript_more">Weitere Sprachen…</string>
+    <string name="transcript_loading_languages">Sprachen werden geladen…</string>
+    <string name="transcript_auto_title">Automatische Transkription</string>
 </resources>

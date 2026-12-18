@@ -24,4 +24,11 @@
     <string name="transcript_error">Could not access the transcript.</string>
     <string name="transcript_live">Live</string>
     <string name="transcript_follow">Return to playback position</string>
+    <string name="transcript_language">Spoken language</string>
+    <string name="transcript_detect">Detect automatically</string>
+    <string name="transcript_default">App default</string>
+    <string name="transcript_languages_failed">Could not load languages from the transcription app.</string>
+    <string name="transcript_more">More languages…</string>
+    <string name="transcript_loading_languages">Loading languages…</string>
+    <string name="transcript_auto_title">Automatic transcription</string>
 </resources>

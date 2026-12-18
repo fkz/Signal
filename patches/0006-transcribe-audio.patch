@@ -99,16 +99,16 @@ diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/ap
 index de8d4b5..89d2ec7 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/chats/ChatsSettingsEntry.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/chats/ChatsSettingsEntry.kt
-@@ -5,12 +5,20 @@
+@@ -5,12 +5,19 @@
  
  package org.thoughtcrime.securesms.components.settings.app.chats
  
-+import android.content.ComponentName
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
 +import androidx.compose.ui.platform.LocalContext
++import androidx.lifecycle.compose.LocalLifecycleOwner
  import androidx.lifecycle.compose.collectAsStateWithLifecycle
  import androidx.lifecycle.viewmodel.compose.viewModel
  import org.signal.appsettings.chats.ChatsSettingsScreen
@@ -116,11 +116,10 @@ index de8d4b5..89d2ec7 100644
 +import org.signal.core.ui.compose.Rows
 +import org.thoughtcrime.securesms.R
 +import org.thoughtcrime.securesms.conversation.AudioTranscription
-+import org.thoughtcrime.securesms.keyvalue.SignalStore
  
  /**
   * Hosts [ChatsSettingsScreen]. The view model navigates by sending events to [parentEventEmitter], so this works from
-@@ -25,6 +33,16 @@ fun ChatsSettingsEntry(
+@@ -25,6 +32,16 @@ fun ChatsSettingsEntry(
  
    ChatsSettingsScreen(
      state = state,
@@ -128,12 +127,12 @@ index de8d4b5..89d2ec7 100644
 +    onEvent = viewModel::onEvent,
 +    transcriptionSetting = {
 +      val context = LocalContext.current
-+      val selection = remember { mutableStateOf(SignalStore.settings.autoTranscriptProvider) }
-+      val label = ComponentName.unflattenFromString(selection.value)?.packageName ?: context.getString(R.string.transcript_off)
++      val owner = LocalLifecycleOwner.current
++      val label = remember(context) { mutableStateOf(AudioTranscription.automaticLabel(context)) }
 +      Rows.TextRow(
 +        text = context.getString(R.string.transcript_auto),
-+        label = label,
-+        onClick = { AudioTranscription.configure(context) { selection.value = it } }
++        label = label.value,
++        onClick = { AudioTranscription.configure(context, owner) { label.value = AudioTranscription.automaticLabel(context) } }
 +      )
 +    }
    )
@@ -491,11 +490,13 @@ diff --git a/app/src/main/java/org/thoughtcrime/securesms/keyvalue/SettingsValue
 index 033a49c..6fa037c 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/keyvalue/SettingsValues.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/keyvalue/SettingsValues.kt
-@@ -337,6 +337,9 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
+@@ -337,6 +337,11 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
  
    var isMessageVibrateEnabled: Boolean by booleanValue(MESSAGE_VIBRATE_ENABLED, true)
  
 +  // Local opt-in. Never include a provider selection in a backup.
++  var transcriptRecentLanguages: String by stringValue("fkz.transcript_recent_languages", "{}")
++  var autoTranscriptLanguage: String by stringValue("fkz.auto_transcript_language", "")
 +  var autoTranscriptProvider: String by stringValue("fkz.auto_transcript_provider", "")
 +
    var messageLedColor: String by stringValue(MESSAGE_LED_COLOR, "blue")

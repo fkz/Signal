@@ -7,6 +7,8 @@ import android.content.res.ColorStateList
 import android.os.SystemClock
 import android.text.format.DateUtils
 import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
@@ -15,6 +17,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.json.JSONObject
 import java.util.WeakHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -138,7 +141,7 @@ object AudioTranscription {
 
   private val deleting = mutableSetOf<Key>()
 
-  private fun enqueue(context: Context, key: Key, provider: ComponentName, automatic: Boolean) {
+  private fun enqueue(context: Context, key: Key, provider: ComponentName, automatic: Boolean, language: String? = null) {
     if (key in pending || key in deleting) return
     val task = Task(key, status = context.getString(R.string.transcript_queued))
     pending[key] = task
@@ -167,7 +170,8 @@ object AudioTranscription {
             }
           }
           try {
-            val transcript = OpenTranscribeClient.transcribe(context, provider, key.attachment, checkNotNull(slide.uri), slide.contentType) { text, throughMs ->
+            val hint = if (automatic) SignalStore.settings.autoTranscriptLanguage.takeIf { it.length == 2 } else language
+            val transcript = OpenTranscribeClient.transcribe(context, provider, key.attachment, checkNotNull(slide.uri), slide.contentType, hint) { text, throughMs ->
               if (text.isNotBlank()) task.preview = text
               task.throughMs = throughMs
               tick(context, task)
@@ -326,19 +330,19 @@ object AudioTranscription {
       .filter { it.exported && (it.permission == null || context.checkSelfPermission(it.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
       .distinctBy { ComponentName(it.packageName, it.name) }
 
-  fun configure(context: Context, changed: (String) -> Unit) {
-    val services = providers(context)
-    val selections = listOf("") + services.map { ComponentName(it.packageName, it.name).flattenToString() }
-    val labels = listOf(context.getString(R.string.transcript_off)) + services.map { "${it.applicationInfo.loadLabel(context.packageManager)}\n${it.packageName}" }
-    MaterialAlertDialogBuilder(context)
-      .setTitle(R.string.transcript_consent)
-      .setSingleChoiceItems(labels.toTypedArray(), selections.indexOf(SignalStore.settings.autoTranscriptProvider)) { dialog, index ->
-        SignalStore.settings.autoTranscriptProvider = selections[index]
-        changed(selections[index])
-        dialog.dismiss()
-      }
-      .setNegativeButton(android.R.string.cancel, null)
-      .show()
+  fun automaticLabel(context: Context): String {
+    val provider = ComponentName.unflattenFromString(SignalStore.settings.autoTranscriptProvider)
+      ?: return context.getString(R.string.transcript_off)
+    val label = TranscriptLanguages.label(context, SignalStore.settings.autoTranscriptLanguage)
+    return "${provider.packageName} · $label"
+  }
+
+  fun configure(context: Context, owner: LifecycleOwner, changed: () -> Unit) {
+    showProviders(context, owner, automatic = true) { provider, code ->
+      SignalStore.settings.autoTranscriptLanguage = code
+      SignalStore.settings.autoTranscriptProvider = provider?.flattenToString().orEmpty()
+      changed()
+    }
   }
 
   fun choose(fragment: Fragment, record: MessageRecord) {
@@ -386,23 +390,95 @@ object AudioTranscription {
   }
 
   private fun pickProvider(context: Context, owner: LifecycleOwner, key: Key) {
-    val appContext = context.applicationContext
-    val pm = context.packageManager
-    val providers = providers(context)
-    val builder = MaterialAlertDialogBuilder(context)
-    val shown = if (providers.isEmpty()) {
-      builder.setMessage(R.string.audio_transcribe_missing).setPositiveButton(android.R.string.ok, null).show()
-    } else {
-      val labels = providers.map { "${it.applicationInfo.loadLabel(pm)}\n${it.packageName}" }.toTypedArray()
-      builder.setTitle(R.string.audio_transcribe_choose)
-        .setNegativeButton(android.R.string.cancel, null)
-        .setItems(labels) { _, index ->
-          val service = providers[index]
-          val component = ComponentName(service.packageName, service.name)
-          enqueue(appContext, key, component, false)
-        }
-        .show()
+    showProviders(context, owner, automatic = false) { provider, code ->
+      enqueue(context.applicationContext, key, checkNotNull(provider), false, code.takeIf { it.length == 2 })
     }
+  }
+
+  private fun recentLanguages(): JSONObject =
+    runCatching { JSONObject(SignalStore.settings.transcriptRecentLanguages) }.getOrElse { JSONObject() }
+
+  private fun showProviders(
+    context: Context,
+    owner: LifecycleOwner,
+    automatic: Boolean,
+    select: (ComponentName?, String) -> Unit
+  ) {
+    val services = providers(context)
+    val builder = MaterialAlertDialogBuilder(context)
+    if (!automatic && services.isEmpty()) {
+      dismissOnDestroy(owner, builder.setMessage(R.string.audio_transcribe_missing).setPositiveButton(android.R.string.ok, null).show())
+      return
+    }
+
+    val content = LinearLayout(builder.context).apply {
+      orientation = LinearLayout.VERTICAL
+      val inset = (24 * resources.displayMetrics.density).toInt()
+      setPadding(inset, inset / 2, inset, 0)
+    }
+    content.addView(TextView(content.context).apply {
+      setText(if (automatic) R.string.transcript_consent else R.string.audio_transcribe_choose)
+      setPadding(0, 0, 0, (16 * resources.displayMetrics.density).toInt())
+    })
+    val dialog = builder
+      .setTitle(if (automatic) R.string.transcript_auto_title else R.string.audio_transcribe)
+      .setView(ScrollView(builder.context).apply { addView(content) })
+      .setNegativeButton(android.R.string.cancel, null)
+      .create()
+    if (automatic) {
+      TranscriptLanguages.button(content, context.getString(R.string.transcript_off)) {
+        dialog.dismiss()
+        select(null, "")
+      }
+    }
+    dialog.show()
+    val tasks = services.map { service ->
+      val provider = ComponentName(service.packageName, service.name)
+      val id = provider.flattenToString()
+      content.addView(TextView(content.context).apply {
+        text = service.applicationInfo.loadLabel(context.packageManager)
+        textSize = 18f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+      })
+      content.addView(TextView(content.context).apply { text = provider.packageName })
+      val group = LinearLayout(content.context).apply { orientation = LinearLayout.VERTICAL }
+      content.addView(group)
+      val status = TextView(content.context).apply { setText(R.string.transcript_loading_languages) }
+      group.addView(status)
+      owner.lifecycleScope.launch {
+        val capabilities = try {
+          OpenTranscribeClient.capabilities(context.applicationContext, provider)
+        } catch (e: Exception) {
+          if (e is CancellationException && e !is TimeoutCancellationException) throw e
+          status.setText(R.string.transcript_languages_failed)
+          return@launch
+        }
+        fun chooseLanguage(code: String) {
+          dialog.dismiss()
+          if (code.length == 2) {
+            val history = recentLanguages()
+            val recent = history.optString(id).split(',').filter { it.length == 2 && it != code }
+            history.put(id, (listOf(code) + recent).take(3).joinToString(","))
+            SignalStore.settings.transcriptRecentLanguages = history.toString()
+          }
+          select(provider, code)
+        }
+        val recent = recentLanguages().optString(id).split(',')
+        TranscriptLanguages.render(group, capabilities.languageCodes(), capabilities.autoDetectLanguage, recent, ::chooseLanguage) { codes ->
+          val labels = codes.map { TranscriptLanguages.label(context, it) }.toTypedArray()
+          val languages = MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.transcript_language)
+            .setItems(labels) { _, index -> chooseLanguage(codes[index]) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+          dismissOnDestroy(owner, languages)
+        }
+      }
+    }
+    dismissOnDestroy(owner, dialog) { tasks.forEach { it.cancel() } }
+  }
+
+  private fun dismissOnDestroy(owner: LifecycleOwner, shown: android.app.Dialog, dismissed: () -> Unit = {}) {
     val lifecycle = owner.lifecycle
     val observer = object : DefaultLifecycleObserver {
       override fun onDestroy(owner: LifecycleOwner) {
@@ -410,6 +486,9 @@ object AudioTranscription {
       }
     }
     lifecycle.addObserver(observer)
-    shown.setOnDismissListener { lifecycle.removeObserver(observer) }
+    shown.setOnDismissListener {
+      lifecycle.removeObserver(observer)
+      dismissed()
+    }
   }
 }

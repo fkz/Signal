@@ -16,6 +16,7 @@ import org.opentranscribe.api.ErrorType
 import org.opentranscribe.api.ITranscriptionCallback
 import org.opentranscribe.api.ITranscriptionService
 import org.opentranscribe.api.ITranscriptionSession
+import org.opentranscribe.api.TranscriberCapabilities
 import org.opentranscribe.api.TranscriptionError
 import org.opentranscribe.api.TranscriptionRequest
 import org.thoughtcrime.securesms.database.AudioTranscript
@@ -33,17 +34,16 @@ internal object OpenTranscribeClient {
 
   private data class Update(val text: String?, val finished: Boolean, val endMs: Long = 0)
 
-  suspend fun transcribe(
+  suspend fun capabilities(context: Context, provider: ComponentName): TranscriberCapabilities =
+    withService(context, provider) { _, capabilities -> capabilities }
+
+  private suspend fun <T> withService(
     context: Context,
     provider: ComponentName,
-    attachmentId: Long,
-    uri: Uri,
-    mimeType: String,
-    preview: (String, Long) -> Unit
-  ): AudioTranscript = withContext(Dispatchers.IO) {
+    disconnected: () -> Unit = {},
+    block: suspend (ITranscriptionService, TranscriberCapabilities) -> T
+  ): T = withContext(Dispatchers.IO) {
     val connected = CompletableDeferred<IBinder>()
-    // Progress is cumulative. Only the most recent preview is needed.
-    val updates = Channel<Update>(Channel.CONFLATED)
     val connection = object : ServiceConnection {
       override fun onServiceConnected(name: ComponentName, binder: IBinder) {
         connected.complete(binder)
@@ -51,13 +51,38 @@ internal object OpenTranscribeClient {
 
       override fun onServiceDisconnected(name: ComponentName) {
         connected.completeExceptionally(RemoteException())
-        updates.close(RemoteException())
+        disconnected()
       }
 
       override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
       override fun onNullBinding(name: ComponentName) = onServiceDisconnected(name)
     }
 
+    try {
+      check(context.bindService(Intent(ACTION).setComponent(provider), connection, Context.BIND_AUTO_CREATE))
+      val service = ITranscriptionService.Stub.asInterface(withTimeout(SETUP_MS) { connected.await() })
+      val capabilities = withTimeout(SETUP_MS) {
+        TranscriptionRpc.await { service.capabilities }
+      } ?: throw RemoteException()
+      if (capabilities.contractVersion < 1) throw RemoteException()
+
+      block(service, capabilities)
+    } finally {
+      runCatching { context.unbindService(connection) }
+    }
+  }
+
+  suspend fun transcribe(
+    context: Context,
+    provider: ComponentName,
+    attachmentId: Long,
+    uri: Uri,
+    mimeType: String,
+    language: String?,
+    preview: (String, Long) -> Unit
+  ): AudioTranscript = withContext(Dispatchers.IO) {
+    // Progress is cumulative. Only the most recent preview is needed.
+    val updates = Channel<Update>(Channel.CONFLATED)
     // One-way Binder callbacks can run across distinct Binder pool threads.
     // Guard shared segment state and ignore callbacks after terminal delivery.
     val lock = Any()
@@ -117,69 +142,77 @@ internal object OpenTranscribeClient {
       }
     }
 
-    try {
-      check(context.bindService(Intent(ACTION).setComponent(provider), connection, Context.BIND_AUTO_CREATE))
-      val service = ITranscriptionService.Stub.asInterface(withTimeout(SETUP_MS) { connected.await() })
-      val capabilities = withTimeout(SETUP_MS) {
-        TranscriptionRpc.await { service.capabilities }
-      } ?: throw RemoteException()
-      if (capabilities.contractVersion < 1) throw RemoteException()
-
-      val supported = capabilities.supportedLanguages.orEmpty().filterNotNull().filter { it.isNotBlank() }
-      val deviceLang = Locale.getDefault().language
-      val request = TranscriptionRequest().apply {
-        this.mimeType = mimeType.substringBefore(';')
-        languageHint = supported.singleOrNull()
-          ?: if (!capabilities.autoDetectLanguage) supported.firstOrNull { it.equals(deviceLang, ignoreCase = true) } else null
-      }
-      val pm = context.packageManager
-      val info = pm.getPackageInfo(provider.packageName, 0)
-      val label = pm.getApplicationLabel(pm.getApplicationInfo(provider.packageName, 0)).toString()
-      val publicUri = PartAuthority.getAttachmentPublicUri(uri)
-      checkNotNull(context.contentResolver.openFileDescriptor(publicUri, "r")).use { audio ->
-        var session: ITranscriptionSession? = null
-        try {
-          // Assign inside the deadline so the finally block owns even a session
-          // delivered just as the timeout fires. Cancel undelivered sessions too.
-          withTimeout(IDLE_MS) {
-            session = TranscriptionRpc.await(onDiscard = { late -> runCatching { late?.cancel() } }) {
-              audio.dup().use { descriptor -> service.transcribe(descriptor, request, callback) }
-            }
-          }
-          var update = withTimeout(IDLE_MS) { updates.receive() }
-          while (!update.finished) {
-            val previewText = update.text
-            if (previewText != null) {
-              withContext(Dispatchers.Main.immediate) { preview(previewText, update.endMs) }
-            }
-            update = withTimeout(IDLE_MS) { updates.receive() }
-          }
-          session = null
-          val finalText = update.text.orEmpty()
-          require(finalText.length <= 128000)
-          val finalSegments = synchronized(lock) { segments.toList() }
-          AudioTranscript(
-            attachmentId = attachmentId,
-            text = finalText,
-            providerPackage = provider.packageName,
-            providerService = provider.className,
-            providerLabel = label.take(128),
-            providerVersion = info.versionName.orEmpty().take(128),
-            completedAtMs = System.currentTimeMillis(),
-            contractVersion = capabilities.contractVersion,
-            engineId = capabilities.engineId.orEmpty().take(256),
-            engineVersion = capabilities.engineVersion.orEmpty().take(256),
-            languageHint = request.languageHint.orEmpty().take(64),
-            segments = finalSegments
-          )
-        } finally {
-          runCatching { session?.cancel() }
+    withService(context, provider, { updates.close(RemoteException()) }) { service, capabilities ->
+      try {
+        val request = TranscriptionRequest().apply {
+          this.mimeType = mimeType.substringBefore(';')
+          languageHint = capabilities.resolveLanguage(language)
         }
+        val pm = context.packageManager
+        val info = pm.getPackageInfo(provider.packageName, 0)
+        val label = pm.getApplicationLabel(pm.getApplicationInfo(provider.packageName, 0)).toString()
+        val publicUri = PartAuthority.getAttachmentPublicUri(uri)
+        checkNotNull(context.contentResolver.openFileDescriptor(publicUri, "r")).use { audio ->
+          var session: ITranscriptionSession? = null
+          try {
+            // Assign inside the deadline so the finally block owns even a session
+            // delivered just as the timeout fires. Cancel undelivered sessions too.
+            withTimeout(IDLE_MS) {
+              session = TranscriptionRpc.await(onDiscard = { late -> runCatching { late?.cancel() } }) {
+                audio.dup().use { descriptor -> service.transcribe(descriptor, request, callback) }
+              }
+            }
+            var update = withTimeout(IDLE_MS) { updates.receive() }
+            while (!update.finished) {
+              val previewText = update.text
+              if (previewText != null) {
+                withContext(Dispatchers.Main.immediate) { preview(previewText, update.endMs) }
+              }
+              update = withTimeout(IDLE_MS) { updates.receive() }
+            }
+            session = null
+            val finalText = update.text.orEmpty()
+            require(finalText.length <= 128000)
+            val finalSegments = synchronized(lock) { segments.toList() }
+            AudioTranscript(
+              attachmentId = attachmentId,
+              text = finalText,
+              providerPackage = provider.packageName,
+              providerService = provider.className,
+              providerLabel = label.take(128),
+              providerVersion = info.versionName.orEmpty().take(128),
+              completedAtMs = System.currentTimeMillis(),
+              contractVersion = capabilities.contractVersion,
+              engineId = capabilities.engineId.orEmpty().take(256),
+              engineVersion = capabilities.engineVersion.orEmpty().take(256),
+              languageHint = request.languageHint.orEmpty().take(64),
+              segments = finalSegments
+            )
+          } finally {
+            runCatching { session?.cancel() }
+          }
+        }
+      } finally {
+        synchronized(lock) { finished = true }
+        updates.cancel()
       }
-    } finally {
-      synchronized(lock) { finished = true }
-      updates.cancel()
-      runCatching { context.unbindService(connection) }
     }
+  }
+}
+
+private val languageCode = Regex("[a-z]{2}")
+
+internal fun TranscriberCapabilities.languageCodes(): List<String> =
+  supportedLanguages.orEmpty().filterNotNull().map { it.lowercase(Locale.ROOT) }
+    .filter { languageCode.matches(it) }.distinct()
+
+// The active model may have changed since the user selected a language.
+internal fun TranscriberCapabilities.resolveLanguage(preferred: String?): String? {
+  val supported = languageCodes()
+  return when {
+    preferred != null && preferred in supported -> preferred
+    autoDetectLanguage -> null
+    supported.size == 1 -> supported.single()
+    else -> supported.firstOrNull { it == Locale.getDefault().language }
   }
 }
