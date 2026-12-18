@@ -1,9 +1,0 @@
-diff --git a/app/src/main/java/org/thoughtcrime/securesms/notifications/UnregisteredNotifier.kt b/app/src/main/java/org/thoughtcrime/securesms/notifications/UnregisteredNotifier.kt
-index 1cc560c..b66465e 100644
---- a/app/src/main/java/org/thoughtcrime/securesms/notifications/UnregisteredNotifier.kt
-+++ b/app/src/main/java/org/thoughtcrime/securesms/notifications/UnregisteredNotifier.kt
-@@ -47,3 +47,3 @@ object UnregisteredNotifier {
-     val notification = NotificationCompat.Builder(context, NotificationChannels.getInstance().FAILURES)
--      .setSmallIcon(R.drawable.ic_signal_logo_large)
-+      .setSmallIcon(R.drawable.ic_notification)
-       .setContentText(context.getString(R.string.LoggedOutNotification_you_have_been_logged_out))
