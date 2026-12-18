@@ -31,4 +31,5 @@
     <string name="transcript_more">More languages…</string>
     <string name="transcript_loading_languages">Loading languages…</string>
     <string name="transcript_auto_title">Automatic transcription</string>
+    <string name="transcript_auto_short">Auto</string>
 </resources>

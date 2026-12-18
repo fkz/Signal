@@ -4,6 +4,8 @@ import android.content.Context
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import org.thoughtcrime.securesms.R
 import java.text.Collator
 import java.util.Locale
@@ -48,12 +50,35 @@ internal object TranscriptLanguages {
     val context = group.context
     val quick = shortcuts(codes, detect, recent)
     group.removeAllViews()
+    val chips = ChipGroup(context).apply {
+      isSingleLine = false
+      setChipSpacing((6 * resources.displayMetrics.density).toInt())
+      val inset = (8 * resources.displayMetrics.density).toInt()
+      setPadding(0, inset, 0, inset)
+    }
+    group.addView(chips)
+    fun chip(title: String, description: String, click: () -> Unit) {
+      chips.addView(Chip(context).apply {
+        text = title
+        contentDescription = description
+        isCheckable = false
+        setEnsureMinTouchTargetSize(true)
+        setOnClickListener { click() }
+      })
+    }
     for (code in quick) {
-      button(group, label(context, code)) { select(code) }
+      val name = label(context, code)
+      val title = when (code) {
+        AUTO -> context.getString(R.string.transcript_auto_short)
+        "" -> name
+        else -> code.uppercase(Locale.ROOT)
+      }
+      chip(title, name) { select(code) }
     }
     if (codes.any { it !in quick }) {
       val title = if (quick.isEmpty()) R.string.transcript_language else R.string.transcript_more
-      button(group, context.getString(title)) {
+      val name = context.getString(title)
+      chip(if (quick.isEmpty()) name else "…", name) {
         val collator = Collator.getInstance()
         more(codes.sortedWith { a, b -> collator.compare(label(context, a), label(context, b)) })
       }

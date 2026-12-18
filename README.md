@@ -5,7 +5,7 @@ Bird lets you read voice messages in your chats and follow along as they play. I
 ## Transcribe a voice message
 
 1. Install [Scrib](https://github.com/23rd/Scrib), an Android app that transcribes speech offline. Open Scrib and choose your language to download a local model.
-2. In Bird, press and hold a downloaded voice message, tap **Transcribe** and choose **Scrib**. Tap a recent language or **Detect automatically** under the app name, or use **More languages…** to see all supported languages. Your choice applies only to that message.
+2. In Bird, press and hold a downloaded voice message, tap **Transcribe** and choose **Scrib**. Tap a recent language code or **Auto** under the app name, or use **…** to see all supported languages. Your choice applies only to that message.
 3. Read the transcript below the player or tap **Transcript details** for a full-screen view. If the app provides timestamps, tap a line to play from there.
 
 <img src="docs/transcript-details.jpg" width="300" alt="Bird showing a German voice message transcribed by Scrib, with the current passage in bold and playback controls below.">
