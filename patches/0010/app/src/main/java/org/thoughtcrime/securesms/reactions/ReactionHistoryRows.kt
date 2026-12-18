@@ -1,17 +1,18 @@
 package org.thoughtcrime.securesms.reactions
 
 import android.content.Context
-import android.text.format.DateUtils
 import android.view.View
 import android.widget.TextView
 import androidx.core.view.isVisible
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.database.ReactionHistory
+import org.thoughtcrime.securesms.util.DateUtils
+import java.util.Locale
 
 /** The current event is already in the main row. Show earlier events newest first. */
 object ReactionHistoryRows {
   fun time(context: Context, timestamp: Long): String {
-    return DateUtils.formatDateTime(context, timestamp, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
+    return DateUtils.getTimeString(context, Locale.getDefault(), timestamp)
   }
 
   fun describe(context: Context, events: List<ReactionHistory.Event>): String {
@@ -30,7 +31,7 @@ object ReactionHistoryRows {
     view.findViewById<View>(R.id.reactions_bottom_view_recipient_name).alpha = if (reaction.removed) 0.65f else 1f
     val timestamps = view.findViewById<TextView>(R.id.reactions_bottom_view_recipient_timestamps)
     if (reaction.removed) {
-      timestamps.text = context.getString(R.string.reaction_history_removed) + "\n" + time(context, reaction.dateReceived)
+      timestamps.text = context.getString(R.string.reaction_history_removed) + " " + time(context, reaction.dateReceived)
     }
     val events = view.findViewById<TextView>(R.id.reaction_history_events)
     events.isVisible = reaction.previous.isNotEmpty()
