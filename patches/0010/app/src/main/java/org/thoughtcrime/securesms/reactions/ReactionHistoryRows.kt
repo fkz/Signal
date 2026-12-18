@@ -11,8 +11,15 @@ import java.util.Locale
 
 /** The current event is already in the main row. Show earlier events newest first. */
 object ReactionHistoryRows {
+  @JvmStatic
   fun time(context: Context, timestamp: Long): String {
-    return DateUtils.getTimeString(context, Locale.getDefault(), timestamp)
+    val locale = Locale.getDefault()
+    return if (DateUtils.isSameDay(System.currentTimeMillis(), timestamp)) {
+      DateUtils.getDatelessRelativeTimeSpanString(context, locale, timestamp)
+    } else {
+      // Unlike the conversation, this list has no date headers.
+      DateUtils.getTimeString(context, locale, timestamp)
+    }
   }
 
   fun describe(context: Context, events: List<ReactionHistory.Event>): String {

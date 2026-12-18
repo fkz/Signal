@@ -410,10 +410,22 @@ index 1b17376..1582965 100644
 +  val previous: List<ReactionHistory.Event> = emptyList()
  )
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java
-index c9e987b..664c321 100644
+index c9e987b..369a651 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java
-@@ -50,7 +50,9 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+@@ -14,11 +14,9 @@ import com.bumptech.glide.Glide;
+ import org.thoughtcrime.securesms.R;
+ import org.thoughtcrime.securesms.badges.BadgeImageView;
+ import org.thoughtcrime.securesms.components.AvatarImageView;
+-import org.thoughtcrime.securesms.util.DateUtils;
+ 
+ import java.util.Collections;
+ import java.util.List;
+-import java.util.Locale;
+ 
+ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecipientsAdapter.ViewHolder> {
+ 
+@@ -50,7 +48,9 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
  
    @Override
    public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
@@ -424,7 +436,7 @@ index c9e987b..664c321 100644
    }
  
    @Override
-@@ -78,7 +80,7 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+@@ -78,19 +78,18 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
        tapToRemoveText = itemView.findViewById(R.id.reactions_bottom_view_recipient_tap_to_remove_action_text);
      }
  
@@ -433,7 +445,12 @@ index c9e987b..664c321 100644
        this.emoji.setText(reaction.getDisplayEmoji());
  
        Context context  = itemView.getContext();
-@@ -90,7 +92,7 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+-      Locale  locale   = Locale.getDefault();
+-      String  sentTime = DateUtils.getTimeString(context, locale, reaction.getDateSent());
++      String  sentTime = ReactionHistoryRows.time(context, reaction.getDateSent());
+ 
+       if (reaction.getSender().isSelf()) {
+         timestamps.setText(context.getString(R.string.ReactionsRecipientAdapter_reacted, sentTime));
          this.recipient.setText(R.string.ReactionsRecipientAdapter_you);
          this.avatar.setRecipient(reaction.getSender());
          this.badge.setBadge(null);
@@ -442,7 +459,16 @@ index c9e987b..664c321 100644
            itemView.setOnClickListener(null);
            tapToRemoveText.setVisibility(View.GONE);
          } else {
-@@ -107,6 +109,7 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+@@ -98,7 +97,7 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+           tapToRemoveText.setVisibility(View.VISIBLE);
+         }
+       } else {
+-        String receivedTime = DateUtils.getTimeString(context, locale, reaction.getDateReceived());
++        String receivedTime = ReactionHistoryRows.time(context, reaction.getDateReceived());
+         timestamps.setText(context.getString(R.string.message_details_header_sent) + " " + sentTime + "\n" +
+                            context.getString(R.string.message_details_header_received) + " " + receivedTime);
+         this.recipient.setText(reaction.getSender().getDisplayName(context));
+@@ -107,6 +106,7 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
          itemView.setOnClickListener(null);
          tapToRemoveText.setVisibility(View.GONE);
        }
