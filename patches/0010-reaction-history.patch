@@ -181,10 +181,20 @@ index debe368..71f11d5 100644
          ReactionAction.DELETE -> handleDeleteMessages(conversationMessage.multiselectCollection.toSet())
          ReactionAction.END_POLL -> handleEndPoll(conversationMessage.messageRecord.getPoll()?.id)
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
-index 27e53fd..4c89e88 100644
+index 27e53fd..b45b209 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
-@@ -14,6 +14,7 @@ import org.signal.core.util.logging.Log
+@@ -3,6 +3,9 @@ package org.thoughtcrime.securesms.database
+ import android.content.ContentValues
+ import android.content.Context
+ import android.database.Cursor
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.update
+ import org.signal.core.database.SqlUtil
+ import org.signal.core.database.delete
+ import org.signal.core.database.select
+@@ -14,6 +17,7 @@ import org.signal.core.util.logging.Log
  import org.thoughtcrime.securesms.database.model.MessageId
  import org.thoughtcrime.securesms.database.model.ReactionRecord
  import org.thoughtcrime.securesms.dependencies.AppDependencies
@@ -192,7 +202,24 @@ index 27e53fd..4c89e88 100644
  
  /**
   * Store reactions on messages.
-@@ -67,7 +68,8 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -60,6 +64,16 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+     }
+   }
+ 
++  private val feedVersion = MutableStateFlow(0L)
++  val feedChanges = feedVersion.asStateFlow()
++
++  private fun notifyReactionChanged(messageId: MessageId) {
++    writableDatabase.runPostSuccessfulTransaction("bird.reactionFeed") {
++      feedVersion.update { it + 1 }
++    }
++    AppDependencies.databaseObserver.notifyMessageUpdateObservers(messageId)
++  }
++
+   enum class FeedFilter { ALL, RECEIVED, SENT }
+ 
+   data class FeedEntry(
+@@ -67,7 +81,8 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
      val threadId: Long,
      val chat: RecipientId,
      val messageId: Long,
@@ -202,7 +229,7 @@ index 27e53fd..4c89e88 100644
    )
  
    /** Rank after filtering so a newer outgoing reaction cannot hide an incoming one. */
-@@ -90,14 +92,17 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -90,14 +105,16 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
        "AND m.thread_id = ?"
      }
      val rank = if (threadId == null) {
@@ -213,7 +240,6 @@ index 27e53fd..4c89e88 100644
      }
 +    val history = SignalStore.labs.reactionHistory
 +    val source = if (history) ReactionHistory.FEED else TABLE_NAME
-+    val section = if (history && threadId != null) "emoji IS NULL, " else ""
      val query = """
        SELECT * FROM (
          SELECT r.*, m.thread_id, t.recipient_id, $rank AS position_in_chat
@@ -222,16 +248,16 @@ index 27e53fd..4c89e88 100644
          JOIN message m ON m._id = r.message_id
          JOIN thread t ON t._id = m.thread_id
          WHERE m.story_type = 0 AND m.parent_story_id <= 0 AND m.scheduled_date = -1
-@@ -105,7 +110,7 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -105,7 +122,7 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
            $direction $scope
        )
        WHERE position_in_chat = 1
 -      ORDER BY date_received DESC, _id DESC
-+      ORDER BY ${section}date_received DESC, ABS(_id) DESC, _id DESC
++      ORDER BY date_received DESC, ABS(_id) DESC, _id DESC
      """
      return readableDatabase.rawQuery(query, args.toTypedArray()).use { cursor ->
        buildList {
-@@ -116,7 +121,13 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -116,7 +133,13 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
                CursorUtil.requireLong(cursor, MessageTable.THREAD_ID),
                RecipientId.from(CursorUtil.requireLong(cursor, ThreadTable.RECIPIENT_ID)),
                CursorUtil.requireLong(cursor, MESSAGE_ID),
@@ -246,7 +272,7 @@ index 27e53fd..4c89e88 100644
              )
            )
          }
-@@ -169,7 +180,8 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -169,7 +192,8 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
      return messageIdToReactions
    }
  
@@ -256,7 +282,7 @@ index 27e53fd..4c89e88 100644
      writableDatabase.beginTransaction()
      try {
        val values = ContentValues().apply {
-@@ -180,7 +192,13 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -180,7 +204,13 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
          put(DATE_RECEIVED, reaction.dateReceived)
        }
  
@@ -271,8 +297,12 @@ index 27e53fd..4c89e88 100644
        SignalDatabase.messages.updateReactionsUnread(writableDatabase, messageId.id, hasReactions(messageId), false)
  
        writableDatabase.setTransactionSuccessful()
-@@ -191,9 +209,14 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
-     AppDependencies.databaseObserver.notifyMessageUpdateObservers(messageId)
+@@ -188,12 +218,17 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+       writableDatabase.endTransaction()
+     }
+ 
+-    AppDependencies.databaseObserver.notifyMessageUpdateObservers(messageId)
++    notifyReactionChanged(messageId)
    }
  
 -  fun deleteReaction(messageId: MessageId, recipientId: RecipientId) {
@@ -287,7 +317,12 @@ index 27e53fd..4c89e88 100644
        writableDatabase
          .delete(TABLE_NAME)
          .where("$MESSAGE_ID = ? AND $AUTHOR_ID = ?", messageId.id, recipientId)
-@@ -210,6 +233,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -206,10 +241,14 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+       writableDatabase.endTransaction()
+     }
+ 
+-    AppDependencies.databaseObserver.notifyMessageUpdateObservers(messageId)
++    notifyReactionChanged(messageId)
    }
  
    fun deleteReactions(messageId: MessageId) {
@@ -298,7 +333,7 @@ index 27e53fd..4c89e88 100644
      writableDatabase
        .delete(TABLE_NAME)
        .where("$MESSAGE_ID = ?", messageId.id)
-@@ -235,6 +262,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -235,6 +274,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
    }
  
    override fun remapRecipient(fromId: RecipientId, toId: RecipientId) {
@@ -309,7 +344,7 @@ index 27e53fd..4c89e88 100644
      val count = writableDatabase
        .update(TABLE_NAME)
        .values(AUTHOR_ID to toId.serialize())
-@@ -245,6 +276,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -245,6 +288,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
    }
  
    override fun onDeletedRecipient(recipientId: RecipientId) {
@@ -320,7 +355,7 @@ index 27e53fd..4c89e88 100644
      val deleted = writableDatabase
        .delete(TABLE_NAME)
        .where("$AUTHOR_ID = ?", recipientId)
-@@ -261,6 +296,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -261,6 +308,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
    }
  
    fun moveReactionsToNewMessage(newMessageId: Long, previousId: Long) {
@@ -547,7 +582,7 @@ index 737cc0b..f7101e5 100644
                                                                   .entrySet().stream()
                                                              .sorted(this::compareReactions)
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
-index 70fc269..e5e4d47 100644
+index 70fc269..12b0c35 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
 @@ -3,7 +3,6 @@ package org.thoughtcrime.securesms.reactions
@@ -582,19 +617,20 @@ index 70fc269..e5e4d47 100644
  import org.thoughtcrime.securesms.database.SignalDatabase
  import org.thoughtcrime.securesms.keyvalue.SignalStore
  import org.thoughtcrime.securesms.recipients.Recipient
-@@ -147,7 +149,11 @@ class RecentReactionsActivity : PassphraseRequiredActivity() {
-         entries == null -> Text(stringResource(R.string.recent_reactions_error))
-         entries.isEmpty() -> Text(stringResource(R.string.recent_reactions_empty))
-         else -> LazyColumn(Modifier.fillMaxSize()) {
-+          val firstRemoved = if (thread != null) entries.firstOrNull { it.removed } else null
-           items(entries, key = { it.id }) { entry ->
-+            if (entry == firstRemoved) {
-+              Text(stringResource(R.string.reaction_history_section), modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleSmall)
-+            }
-             ReactionRow(entry, thread == null, onClick)
-           }
-         }
-@@ -155,9 +161,9 @@ class RecentReactionsActivity : PassphraseRequiredActivity() {
+@@ -136,8 +138,10 @@ class RecentReactionsActivity : PassphraseRequiredActivity() {
+   @Composable
+   private fun Feed(thread: Long?, filter: FeedFilter, onClick: (FeedEntry, String) -> Unit) {
+     val result by produceState<Result<List<FeedEntry>>?>(null) {
+-      value = withContext(Dispatchers.IO) {
+-        runCatching { SignalDatabase.reactions.getRecentReactions(Recipient.self().id, filter, thread) }
++      SignalDatabase.reactions.feedChanges.collect {
++        value = withContext(Dispatchers.IO) {
++          runCatching { SignalDatabase.reactions.getRecentReactions(Recipient.self().id, filter, thread) }
++        }
+       }
+     }
+     val entries = result?.getOrNull()
+@@ -155,9 +159,9 @@ class RecentReactionsActivity : PassphraseRequiredActivity() {
      }
    }
  
@@ -606,7 +642,7 @@ index 70fc269..e5e4d47 100644
      val record = SignalDatabase.messages.getMessageRecordOrNull(entry.messageId) ?: return null
      if (record.isRemoteDelete) return null
      fun name(id: RecipientId): String = if (id == Recipient.self().id) {
-@@ -171,34 +177,51 @@ class RecentReactionsActivity : PassphraseRequiredActivity() {
+@@ -171,34 +175,51 @@ class RecentReactionsActivity : PassphraseRequiredActivity() {
        body.isBlank() -> getString(R.string.recent_reactions_attachment)
        else -> body
      }
