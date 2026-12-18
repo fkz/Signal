@@ -1,3 +1,16 @@
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java b/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
+index ec78caa..2ad759b 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
++++ b/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
+@@ -383,6 +383,8 @@ public class FullBackupExporter extends FullBackupBase {
+ 
+     return !isReservedTable &&
+            !table.equals(org.thoughtcrime.securesms.database.AudioTranscriptTable.TABLE_NAME) &&
++           !table.equals(org.thoughtcrime.securesms.database.ReactionHistory.TABLE) &&
++           !table.equals(org.thoughtcrime.securesms.database.ReactionHistory.INDEX_NAME) &&
+            !isMmsFtsSecretTable &&
+            !isEmojiFtsSecretTable;
+   }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt
 index c37de8e..efb64b6 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt

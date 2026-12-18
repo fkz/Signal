@@ -7,8 +7,10 @@ import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 /** Local events only. A null emoji denotes a removal. The live reaction remains authoritative. */
 object ReactionHistory {
+  const val TABLE = "fkz_reaction_history"
+  const val INDEX_NAME = "fkz_reaction_history_pair"
   const val CREATE_TABLE = """
-    CREATE TABLE IF NOT EXISTS fkz_reaction_history (
+    CREATE TABLE IF NOT EXISTS $TABLE (
       _id INTEGER PRIMARY KEY,
       message_id INTEGER NOT NULL REFERENCES message(_id) ON DELETE CASCADE,
       author_id INTEGER NOT NULL REFERENCES recipient(_id) ON DELETE CASCADE,
@@ -18,8 +20,8 @@ object ReactionHistory {
     )
   """
   const val CREATE_INDEX = """
-    CREATE INDEX IF NOT EXISTS fkz_reaction_history_pair
-    ON fkz_reaction_history(message_id, author_id, _id DESC)
+    CREATE INDEX IF NOT EXISTS $INDEX_NAME
+    ON $TABLE(message_id, author_id, _id DESC)
   """
 
   data class Event(val emoji: String?, val sent: Long, val received: Long)
