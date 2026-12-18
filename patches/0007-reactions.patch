@@ -1,3 +1,34 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 3532054..2441e9e 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -677,6 +677,11 @@
+             android:theme="@style/TextSecure.DarkNoActionBar"
+             android:windowSoftInputMode="stateHidden" />
+ 
++        <activity
++            android:name=".reactions.RecentReactionsActivity"
++            android:exported="false"
++            android:theme="@style/Theme.Signal.DayNight.NoActionBar" />
++
+         <activity
+             android:name=".starred.StarredMessagesActivity"
+             android:configChanges="touchscreen|keyboard|keyboardHidden|orientation|screenLayout|screenSize"
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/MainActivity.kt b/app/src/main/java/org/thoughtcrime/securesms/MainActivity.kt
+index 020ecfd..6b400ae 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/MainActivity.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/MainActivity.kt
+@@ -1175,6 +1175,10 @@ class MainActivity :
+       toolbarViewModel.markAllMessagesRead()
+     }
+ 
++    override fun onRecentReactionsClick() {
++      startActivity(Intent(this@MainActivity, org.thoughtcrime.securesms.reactions.RecentReactionsActivity::class.java))
++    }
++
+     override fun onFilterUnreadChatsClick() {
+       toolbarViewModel.setChatFilter(ConversationFilter.UNREAD)
+     }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java b/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
 index ec78caa..2ad759b 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/backup/FullBackupExporter.java
@@ -12,21 +43,26 @@ index ec78caa..2ad759b 100644
             !isEmojiFtsSecretTable;
    }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt
-index c37de8e..efb64b6 100644
+index a7bd52e..efb64b6 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsRepository.kt
-@@ -21,6 +21,7 @@ object LabsSettingsRepository {
+@@ -20,6 +20,8 @@ object LabsSettingsRepository {
+       incognito = SignalStore.labs.incognito,
        betterSearch = SignalStore.labs.betterSearch,
        starredMessages = SignalStore.labs.starredMessages,
-       recentReactions = SignalStore.labs.recentReactions,
++      recentReactions = SignalStore.labs.recentReactions,
 +      reactionHistory = SignalStore.labs.reactionHistory,
        improvedMessageDeletion = SignalStore.labs.improvedMessageDeletion,
        composeChatList = SignalStore.labs.composeChatList
      )
-@@ -50,6 +51,10 @@ object LabsSettingsRepository {
-     SignalStore.labs.recentReactions = enabled
+@@ -45,6 +47,14 @@ object LabsSettingsRepository {
+     SignalStore.labs.starredMessages = enabled
    }
  
++  fun setRecentReactions(enabled: Boolean) {
++    SignalStore.labs.recentReactions = enabled
++  }
++
 +  fun setReactionHistory(enabled: Boolean) {
 +    SignalStore.labs.reactionHistory = enabled
 +  }
@@ -35,13 +71,17 @@ index c37de8e..efb64b6 100644
      SignalStore.labs.improvedMessageDeletion = enabled
    }
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModel.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModel.kt
-index 35834f8..0d9e97f 100644
+index 8da8fd0..0d9e97f 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModel.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModel.kt
-@@ -59,6 +59,10 @@ class LabsSettingsViewModel(
-         LabsSettingsRepository.setRecentReactions(event.enabled)
-         _state.update { it.copy(recentReactions = event.enabled) }
+@@ -55,6 +55,14 @@ class LabsSettingsViewModel(
+         LabsSettingsRepository.setStarredMessages(event.enabled)
+         _state.update { it.copy(starredMessages = event.enabled) }
        }
++      is LabsSettingsEvent.RecentReactionsToggled -> {
++        LabsSettingsRepository.setRecentReactions(event.enabled)
++        _state.update { it.copy(recentReactions = event.enabled) }
++      }
 +      is LabsSettingsEvent.ReactionHistoryToggled -> {
 +        LabsSettingsRepository.setReactionHistory(event.enabled)
 +        _state.update { it.copy(reactionHistory = event.enabled) }
@@ -49,6 +89,142 @@ index 35834f8..0d9e97f 100644
        is LabsSettingsEvent.ImprovedMessageDeletionToggled -> {
          LabsSettingsRepository.setImprovedMessageDeletion(event.enabled)
          _state.update { it.copy(improvedMessageDeletion = event.enabled) }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt
+index e22554c..f6d538e 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/ConversationSettingsRepository.kt
+@@ -82,6 +82,8 @@ class ConversationSettingsRepository(
+     return SignalStore.internal.recipientDetails
+   }
+ 
++  fun isRecentReactionsEnabled(): Boolean = SignalStore.labs.recentReactions
++
+   fun isStarredMessagesEnabled(): Boolean {
+     return SignalStore.labs.starredMessages
+   }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsScreen.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsScreen.kt
+index 6bfdfea..e192995 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsScreen.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsScreen.kt
+@@ -62,6 +62,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.PREVIE
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.ROW_AVATAR_SIZE
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.ReportSpamRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.SoundsAndNotificationsRow
++import org.thoughtcrime.securesms.components.settings.conversation.shared.ReactionsRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.StarredMessagesRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.UnmuteDialog
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.callLogSection
+@@ -213,6 +214,10 @@ fun GroupSettingsScreen(
+         state = state.mediaRail,
+         onEvent = { onEvent(GroupSettingsEvent.MediaRailEvent(it)) }
+       )
++
++      if (state.recentReactionsEnabled && state.threadId > 0) {
++        item { ReactionsRow(state.threadId) }
++      }
+     }
+ 
+     membershipSection(state, onEvent)
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsState.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsState.kt
+index 1533673..c4c5e8c 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsState.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsState.kt
+@@ -26,6 +26,7 @@ data class GroupSettingsState(
+   val storyViewState: StoryViewState = StoryViewState.NONE,
+   val isDeprecatedOrUnregistered: Boolean = false,
+   val displayInternalRecipientDetails: Boolean = false,
++  val recentReactionsEnabled: Boolean = false,
+   val starredMessagesEnabled: Boolean = false,
+   val disappearingMessagesLifespan: Int = 0,
+   val canModifyBlockedState: Boolean = false,
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModel.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModel.kt
+index 2b23f27..4c63178 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModel.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModel.kt
+@@ -56,6 +56,7 @@ class GroupSettingsViewModel(
+     GroupSettingsState(
+       groupId = groupId,
+       isDeprecatedOrUnregistered = repository.isDeprecatedOrUnregistered(),
++      recentReactionsEnabled = repository.isRecentReactionsEnabled(),
+       starredMessagesEnabled = repository.isStarredMessagesEnabled(),
+       displayInternalRecipientDetails = repository.isInternalRecipientDetailsEnabled()
+     )
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt
+index a21cf90..49fcb84 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsScreen.kt
+@@ -46,6 +46,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.LargeI
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.RecipientRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.ReportSpamRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.SoundsAndNotificationsRow
++import org.thoughtcrime.securesms.components.settings.conversation.shared.ReactionsRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.StarredMessagesRow
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.UnmuteDialog
+ import org.thoughtcrime.securesms.components.settings.conversation.shared.callLogSection
+@@ -199,6 +200,10 @@ fun IndividualSettingsScreen(
+       onEvent = { onEvent(IndividualSettingsEvent.MediaRailEvent(it)) }
+     )
+ 
++    if (state.recentReactionsEnabled && state.threadId > 0) {
++      item { ReactionsRow(state.threadId) }
++    }
++
+     badgeSection(state, onEvent)
+     groupsInCommonSection(state, onEvent)
+ 
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt
+index fbad94d..50acc92 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsState.kt
+@@ -22,6 +22,7 @@ data class IndividualSettingsState(
+   val isDeprecatedOrUnregistered: Boolean = false,
+   val linkedDeviceCount: Int? = null,
+   val displayInternalRecipientDetails: Boolean = false,
++  val recentReactionsEnabled: Boolean = false,
+   val starredMessagesEnabled: Boolean = false,
+   val disappearingMessagesLifespan: Int = 0,
+   val canModifyBlockedState: Boolean = false,
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt
+index 005957a..af4b634 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModel.kt
+@@ -58,6 +58,7 @@ class IndividualSettingsViewModel(
+   private val _state = MutableStateFlow(
+     IndividualSettingsState(
+       isDeprecatedOrUnregistered = repository.isDeprecatedOrUnregistered(),
++      recentReactionsEnabled = repository.isRecentReactionsEnabled(),
+       starredMessagesEnabled = repository.isStarredMessagesEnabled(),
+       displayInternalRecipientDetails = repository.isInternalRecipientDetailsEnabled()
+     )
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/CommonSettingsRows.kt b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/CommonSettingsRows.kt
+index 3721ff3..3d85046 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/CommonSettingsRows.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/components/settings/conversation/shared/CommonSettingsRows.kt
+@@ -23,6 +23,7 @@ import org.signal.core.ui.compose.Previews
+ import org.signal.core.ui.compose.Rows
+ import org.signal.core.ui.util.ExpirationUtil
+ import org.thoughtcrime.securesms.R
++import org.thoughtcrime.securesms.reactions.RecentReactionsActivity
+ import kotlin.time.Duration.Companion.days
+ import kotlin.time.Duration.Companion.hours
+ import org.signal.appsettings.R as AppSettingsR
+@@ -76,6 +77,16 @@ fun SoundsAndNotificationsRow(
+   )
+ }
+ 
++@Composable
++fun ReactionsRow(threadId: Long) {
++  val context = LocalContext.current
++  Rows.TextRow(
++    text = stringResource(R.string.recent_reactions_chat),
++    icon = painterResource(R.drawable.symbol_emoji_24),
++    onClick = { context.startActivity(RecentReactionsActivity.forChat(context, threadId)) }
++  )
++}
++
+ @Composable
+ fun StarredMessagesRow(
+   onClick: () -> Unit,
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt b/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt
 index ae6ab4a..0571b32 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/conversation/ReactionAction.kt
@@ -181,7 +357,7 @@ index debe368..71f11d5 100644
          ReactionAction.DELETE -> handleDeleteMessages(conversationMessage.multiselectCollection.toSet())
          ReactionAction.END_POLL -> handleEndPoll(conversationMessage.messageRecord.getPoll()?.id)
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt b/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
-index 27e53fd..b45b209 100644
+index c958f88..b45b209 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/database/ReactionTable.kt
 @@ -3,6 +3,9 @@ package org.thoughtcrime.securesms.database
@@ -202,7 +378,7 @@ index 27e53fd..b45b209 100644
  
  /**
   * Store reactions on messages.
-@@ -60,6 +64,16 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -60,6 +64,89 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
      }
    }
  
@@ -216,52 +392,65 @@ index 27e53fd..b45b209 100644
 +    AppDependencies.databaseObserver.notifyMessageUpdateObservers(messageId)
 +  }
 +
-   enum class FeedFilter { ALL, RECEIVED, SENT }
- 
-   data class FeedEntry(
-@@ -67,7 +81,8 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
-     val threadId: Long,
-     val chat: RecipientId,
-     val messageId: Long,
--    val reaction: ReactionRecord
++  enum class FeedFilter { ALL, RECEIVED, SENT }
++
++  data class FeedEntry(
++    val id: Long,
++    val threadId: Long,
++    val chat: RecipientId,
++    val messageId: Long,
 +    val reaction: ReactionRecord,
 +    val removed: Boolean
-   )
- 
-   /** Rank after filtering so a newer outgoing reaction cannot hide an incoming one. */
-@@ -90,14 +105,16 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
-       "AND m.thread_id = ?"
-     }
-     val rank = if (threadId == null) {
--      "ROW_NUMBER() OVER (PARTITION BY m.thread_id ORDER BY r.date_received DESC, r._id DESC)"
++  )
++
++  /** Rank after filtering so a newer outgoing reaction cannot hide an incoming one. */
++  fun getRecentReactions(self: RecipientId, filter: FeedFilter, threadId: Long?): List<FeedEntry> {
++    val args = mutableListOf<String>()
++    val direction = when (filter) {
++      FeedFilter.ALL -> ""
++      FeedFilter.RECEIVED -> {
++        args.add(self.serialize())
++        args.add(self.serialize())
++        "AND r.author_id != ? AND m.from_recipient_id = ?"
++      }
++      FeedFilter.SENT -> {
++        args.add(self.serialize())
++        "AND r.author_id = ?"
++      }
++    }
++    val scope = if (threadId == null) "" else {
++      args.add(threadId.toString())
++      "AND m.thread_id = ?"
++    }
++    val rank = if (threadId == null) {
 +      "ROW_NUMBER() OVER (PARTITION BY m.thread_id ORDER BY r.date_received DESC, ABS(r._id) DESC, r._id DESC)"
-     } else {
-       "1"
-     }
++    } else {
++      "1"
++    }
 +    val history = SignalStore.labs.reactionHistory
 +    val source = if (history) ReactionHistory.FEED else TABLE_NAME
-     val query = """
-       SELECT * FROM (
-         SELECT r.*, m.thread_id, t.recipient_id, $rank AS position_in_chat
--        FROM reaction r
++    val query = """
++      SELECT * FROM (
++        SELECT r.*, m.thread_id, t.recipient_id, $rank AS position_in_chat
 +        FROM $source r
-         JOIN message m ON m._id = r.message_id
-         JOIN thread t ON t._id = m.thread_id
-         WHERE m.story_type = 0 AND m.parent_story_id <= 0 AND m.scheduled_date = -1
-@@ -105,7 +122,7 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
-           $direction $scope
-       )
-       WHERE position_in_chat = 1
--      ORDER BY date_received DESC, _id DESC
++        JOIN message m ON m._id = r.message_id
++        JOIN thread t ON t._id = m.thread_id
++        WHERE m.story_type = 0 AND m.parent_story_id <= 0 AND m.scheduled_date = -1
++          AND m.latest_revision_id IS NULL AND m.deleted_by IS NULL
++          $direction $scope
++      )
++      WHERE position_in_chat = 1
 +      ORDER BY date_received DESC, ABS(_id) DESC, _id DESC
-     """
-     return readableDatabase.rawQuery(query, args.toTypedArray()).use { cursor ->
-       buildList {
-@@ -116,7 +133,13 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
-               CursorUtil.requireLong(cursor, MessageTable.THREAD_ID),
-               RecipientId.from(CursorUtil.requireLong(cursor, ThreadTable.RECIPIENT_ID)),
-               CursorUtil.requireLong(cursor, MESSAGE_ID),
--              readReaction(cursor)
++    """
++    return readableDatabase.rawQuery(query, args.toTypedArray()).use { cursor ->
++      buildList {
++        while (cursor.moveToNext()) {
++          add(
++            FeedEntry(
++              CursorUtil.requireLong(cursor, ID),
++              CursorUtil.requireLong(cursor, MessageTable.THREAD_ID),
++              RecipientId.from(CursorUtil.requireLong(cursor, ThreadTable.RECIPIENT_ID)),
++              CursorUtil.requireLong(cursor, MESSAGE_ID),
 +              ReactionRecord(
 +                cursor.getString(cursor.getColumnIndexOrThrow(EMOJI)).orEmpty(),
 +                RecipientId.from(CursorUtil.requireLong(cursor, AUTHOR_ID)),
@@ -269,10 +458,17 @@ index 27e53fd..b45b209 100644
 +                CursorUtil.requireLong(cursor, DATE_RECEIVED)
 +              ),
 +              cursor.isNull(cursor.getColumnIndexOrThrow(EMOJI))
-             )
-           )
-         }
-@@ -169,7 +192,8 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
++            )
++          )
++        }
++      }
++    }
++  }
++
+   fun getReactions(messageId: MessageId): List<ReactionRecord> {
+     val query = "$MESSAGE_ID = ?"
+     val args = SqlUtil.buildArgs(messageId.id)
+@@ -105,7 +192,8 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
      return messageIdToReactions
    }
  
@@ -282,7 +478,7 @@ index 27e53fd..b45b209 100644
      writableDatabase.beginTransaction()
      try {
        val values = ContentValues().apply {
-@@ -180,7 +204,13 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -116,7 +204,13 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
          put(DATE_RECEIVED, reaction.dateReceived)
        }
  
@@ -297,7 +493,7 @@ index 27e53fd..b45b209 100644
        SignalDatabase.messages.updateReactionsUnread(writableDatabase, messageId.id, hasReactions(messageId), false)
  
        writableDatabase.setTransactionSuccessful()
-@@ -188,12 +218,17 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -124,12 +218,17 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
        writableDatabase.endTransaction()
      }
  
@@ -317,7 +513,7 @@ index 27e53fd..b45b209 100644
        writableDatabase
          .delete(TABLE_NAME)
          .where("$MESSAGE_ID = ? AND $AUTHOR_ID = ?", messageId.id, recipientId)
-@@ -206,10 +241,14 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -142,10 +241,14 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
        writableDatabase.endTransaction()
      }
  
@@ -333,7 +529,7 @@ index 27e53fd..b45b209 100644
      writableDatabase
        .delete(TABLE_NAME)
        .where("$MESSAGE_ID = ?", messageId.id)
-@@ -235,6 +274,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -171,6 +274,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
    }
  
    override fun remapRecipient(fromId: RecipientId, toId: RecipientId) {
@@ -344,7 +540,7 @@ index 27e53fd..b45b209 100644
      val count = writableDatabase
        .update(TABLE_NAME)
        .values(AUTHOR_ID to toId.serialize())
-@@ -245,6 +288,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -181,6 +288,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
    }
  
    override fun onDeletedRecipient(recipientId: RecipientId) {
@@ -355,7 +551,7 @@ index 27e53fd..b45b209 100644
      val deleted = writableDatabase
        .delete(TABLE_NAME)
        .where("$AUTHOR_ID = ?", recipientId)
-@@ -261,6 +308,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
+@@ -197,6 +308,10 @@ class ReactionTable(context: Context, databaseHelper: SignalDatabase) : Database
    }
  
    fun moveReactionsToNewMessage(newMessageId: Long, previousId: Long) {
@@ -398,6 +594,44 @@ index cc47a97..18df68a 100644
      } else {
        Log.w(TAG, "Reaction state didn't match what we'd expect to revert it, so we're just leaving it alone.");
      }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt b/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt
+index 464d99b..59b9ff2 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/main/MainToolbar.kt
+@@ -92,6 +92,7 @@ interface MainToolbarCallback {
+   fun onNewGroupClick()
+   fun onClearPassphraseClick()
+   fun onMarkReadClick()
++  fun onRecentReactionsClick()
+   fun onFilterUnreadChatsClick()
+   fun onClearUnreadChatsFilterClick()
+   fun onOpenArchiveClick()
+@@ -117,6 +118,7 @@ interface MainToolbarCallback {
+     override fun onNewGroupClick() = Unit
+     override fun onClearPassphraseClick() = Unit
+     override fun onMarkReadClick() = Unit
++    override fun onRecentReactionsClick() = Unit
+     override fun onFilterUnreadChatsClick() = Unit
+     override fun onClearUnreadChatsFilterClick() = Unit
+     override fun onOpenArchiveClick() = Unit
+@@ -758,6 +760,17 @@ private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCall
+     )
+   }
+ 
++  if (SignalStore.labs.recentReactions) {
++    DropdownMenus.Item(
++      leadingIconResId = R.drawable.symbol_emoji_24,
++      text = { Text(stringResource(R.string.recent_reactions_title)) },
++      onClick = {
++        callback.onRecentReactionsClick()
++        onOptionSelected()
++      }
++    )
++  }
++
+   DropdownMenus.Item(
+     leadingIconResId = R.drawable.symbol_bell_sleep_24,
+     text = {
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/messages/DataMessageProcessor.kt b/app/src/main/java/org/thoughtcrime/securesms/messages/DataMessageProcessor.kt
 index d9104dc..b4d409b 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/messages/DataMessageProcessor.kt
@@ -425,7 +659,7 @@ index 4b1a14a..e185b2e 100644
  
    public @NonNull List<ReactionDetails> getReactions() {
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionDetails.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionDetails.kt
-index 1b17376..1582965 100644
+index d4584fd..1582965 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionDetails.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionDetails.kt
 @@ -1,5 +1,6 @@
@@ -435,32 +669,28 @@ index 1b17376..1582965 100644
  import org.thoughtcrime.securesms.recipients.Recipient
  
  /**
-@@ -10,5 +11,7 @@ data class ReactionDetails(
+@@ -9,5 +10,8 @@ data class ReactionDetails(
+   val sender: Recipient,
    val baseEmoji: String,
    val displayEmoji: String,
-   val dateSent: Long,
--  val dateReceived: Long
+-  val timestamp: Long
++  val dateSent: Long,
 +  val dateReceived: Long,
 +  val removed: Boolean = false,
 +  val previous: List<ReactionHistory.Event> = emptyList()
  )
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java
-index c9e987b..369a651 100644
+index db7e3bc..369a651 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionRecipientsAdapter.java
-@@ -14,11 +14,9 @@ import com.bumptech.glide.Glide;
- import org.thoughtcrime.securesms.R;
- import org.thoughtcrime.securesms.badges.BadgeImageView;
- import org.thoughtcrime.securesms.components.AvatarImageView;
--import org.thoughtcrime.securesms.util.DateUtils;
+@@ -1,5 +1,6 @@
+ package org.thoughtcrime.securesms.reactions;
  
- import java.util.Collections;
- import java.util.List;
--import java.util.Locale;
- 
- final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecipientsAdapter.ViewHolder> {
- 
-@@ -50,7 +48,9 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
++import android.content.Context;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
+@@ -47,7 +48,9 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
  
    @Override
    public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
@@ -471,7 +701,19 @@ index c9e987b..369a651 100644
    }
  
    @Override
-@@ -78,19 +78,18 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+@@ -61,6 +64,7 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+     private final BadgeImageView  badge;
+     private final TextView        recipient;
+     private final TextView        emoji;
++    private final TextView        timestamps;
+     private final TextView        tapToRemoveText;
+ 
+     public ViewHolder(@NonNull View itemView) {
+@@ -70,17 +74,22 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+       badge           = itemView.findViewById(R.id.reactions_bottom_view_recipient_badge);
+       recipient       = itemView.findViewById(R.id.reactions_bottom_view_recipient_name);
+       emoji           = itemView.findViewById(R.id.reactions_bottom_view_recipient_emoji);
++      timestamps      = itemView.findViewById(R.id.reactions_bottom_view_recipient_timestamps);
        tapToRemoveText = itemView.findViewById(R.id.reactions_bottom_view_recipient_tap_to_remove_action_text);
      }
  
@@ -479,13 +721,11 @@ index c9e987b..369a651 100644
 +    void bind(@NonNull ReactionDetails reaction, ReactionViewPagerAdapter.EventListener listener, boolean isGroupTerminated, boolean startRemoved) {
        this.emoji.setText(reaction.getDisplayEmoji());
  
-       Context context  = itemView.getContext();
--      Locale  locale   = Locale.getDefault();
--      String  sentTime = DateUtils.getTimeString(context, locale, reaction.getDateSent());
++      Context context  = itemView.getContext();
 +      String  sentTime = ReactionHistoryRows.time(context, reaction.getDateSent());
- 
++
        if (reaction.getSender().isSelf()) {
-         timestamps.setText(context.getString(R.string.ReactionsRecipientAdapter_reacted, sentTime));
++        timestamps.setText(context.getString(R.string.ReactionsRecipientAdapter_reacted, sentTime));
          this.recipient.setText(R.string.ReactionsRecipientAdapter_you);
          this.avatar.setRecipient(reaction.getSender());
          this.badge.setBadge(null);
@@ -494,16 +734,17 @@ index c9e987b..369a651 100644
            itemView.setOnClickListener(null);
            tapToRemoveText.setVisibility(View.GONE);
          } else {
-@@ -98,7 +97,7 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
+@@ -88,12 +97,16 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
            tapToRemoveText.setVisibility(View.VISIBLE);
          }
        } else {
--        String receivedTime = DateUtils.getTimeString(context, locale, reaction.getDateReceived());
+-        this.recipient.setText(reaction.getSender().getDisplayName(itemView.getContext()));
 +        String receivedTime = ReactionHistoryRows.time(context, reaction.getDateReceived());
-         timestamps.setText(context.getString(R.string.message_details_header_sent) + " " + sentTime + "\n" +
-                            context.getString(R.string.message_details_header_received) + " " + receivedTime);
-         this.recipient.setText(reaction.getSender().getDisplayName(context));
-@@ -107,6 +106,7 @@ final class ReactionRecipientsAdapter extends RecyclerView.Adapter<ReactionRecip
++        timestamps.setText(context.getString(R.string.message_details_header_sent) + " " + sentTime + "\n" +
++                           context.getString(R.string.message_details_header_received) + " " + receivedTime);
++        this.recipient.setText(reaction.getSender().getDisplayName(context));
+         this.avatar.setAvatar(Glide.with(avatar), reaction.getSender(), false);
+         this.badge.setBadgeFromRecipient(reaction.getSender());
          itemView.setOnClickListener(null);
          tapToRemoveText.setVisibility(View.GONE);
        }
@@ -525,7 +766,7 @@ index 5e07a00..1bfe5d2 100644
        recipientsAdapter.submitList(emojiCounts);
      }));
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt
-index fccba79..c854c47 100644
+index 3cc35b5..c854c47 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt
 @@ -6,10 +6,12 @@ import io.reactivex.rxjava3.schedulers.Schedulers
@@ -541,7 +782,7 @@ index fccba79..c854c47 100644
  import org.thoughtcrime.securesms.recipients.Recipient
  import org.thoughtcrime.securesms.sms.MessageSender
  
-@@ -38,15 +40,25 @@ class ReactionsRepository {
+@@ -38,14 +40,25 @@ class ReactionsRepository {
    private fun fetchReactionDetails(messageId: MessageId): List<ReactionDetails> {
      val reactions: List<ReactionRecord> = SignalDatabase.reactions.getReactions(messageId)
  
@@ -552,8 +793,8 @@ index fccba79..c854c47 100644
          sender = Recipient.resolved(reaction.author),
          baseEmoji = EmojiUtil.getCanonicalRepresentation(reaction.emoji),
          displayEmoji = reaction.emoji,
-         dateSent = reaction.dateSent,
--        dateReceived = reaction.dateReceived
+-        timestamp = reaction.dateReceived
++        dateSent = reaction.dateSent,
 +        dateReceived = reaction.dateReceived,
 +        previous = history.remove(reaction.author).orEmpty()
        )
@@ -570,7 +811,7 @@ index fccba79..c854c47 100644
  
    fun sendReactionRemoval(messageId: MessageId) {
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsViewModel.java b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsViewModel.java
-index 737cc0b..f7101e5 100644
+index 26b667a..f7101e5 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsViewModel.java
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsViewModel.java
 @@ -29,6 +29,7 @@ public class ReactionsViewModel extends ViewModel {
@@ -581,130 +822,22 @@ index 737cc0b..f7101e5 100644
                                                                   .collect(Collectors.groupingBy(ReactionDetails::getBaseEmoji))
                                                                   .entrySet().stream()
                                                              .sorted(this::compareReactions)
-diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
-index 70fc269..12b0c35 100644
---- a/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
-+++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
-@@ -3,7 +3,6 @@ package org.thoughtcrime.securesms.reactions
- import android.content.Context
- import android.content.Intent
- import android.os.Bundle
--import android.text.format.DateUtils
- import android.widget.Toast
- import androidx.activity.compose.BackHandler
- import androidx.activity.compose.setContent
-@@ -25,6 +24,7 @@ import androidx.compose.material3.ListItem
- import androidx.compose.material3.MaterialTheme
- import androidx.compose.material3.Scaffold
- import androidx.compose.material3.Text
-+import androidx.compose.material3.TextButton
- import androidx.compose.runtime.Composable
- import androidx.compose.runtime.getValue
- import androidx.compose.runtime.key
-@@ -33,6 +33,7 @@ import androidx.compose.runtime.produceState
- import androidx.compose.runtime.saveable.rememberSaveable
- import androidx.compose.runtime.setValue
- import androidx.compose.ui.Alignment
-+import androidx.compose.ui.draw.alpha
- import androidx.compose.ui.Modifier
- import androidx.compose.ui.res.stringResource
- import androidx.compose.ui.text.style.TextOverflow
-@@ -53,6 +54,7 @@ import org.thoughtcrime.securesms.R
- import org.thoughtcrime.securesms.conversation.ConversationIntents
- import org.thoughtcrime.securesms.database.ReactionTable.FeedEntry
- import org.thoughtcrime.securesms.database.ReactionTable.FeedFilter
-+import org.thoughtcrime.securesms.database.ReactionHistory
- import org.thoughtcrime.securesms.database.SignalDatabase
- import org.thoughtcrime.securesms.keyvalue.SignalStore
- import org.thoughtcrime.securesms.recipients.Recipient
-@@ -136,8 +138,10 @@ class RecentReactionsActivity : PassphraseRequiredActivity() {
-   @Composable
-   private fun Feed(thread: Long?, filter: FeedFilter, onClick: (FeedEntry, String) -> Unit) {
-     val result by produceState<Result<List<FeedEntry>>?>(null) {
--      value = withContext(Dispatchers.IO) {
--        runCatching { SignalDatabase.reactions.getRecentReactions(Recipient.self().id, filter, thread) }
-+      SignalDatabase.reactions.feedChanges.collect {
-+        value = withContext(Dispatchers.IO) {
-+          runCatching { SignalDatabase.reactions.getRecentReactions(Recipient.self().id, filter, thread) }
-+        }
-       }
-     }
-     val entries = result?.getOrNull()
-@@ -155,9 +159,9 @@ class RecentReactionsActivity : PassphraseRequiredActivity() {
-     }
-   }
+@@ -55,8 +56,8 @@ public class ReactionsViewModel extends ViewModel {
  
--  private data class Preview(val chat: String, val author: String, val text: String)
-+  private data class Preview(val chat: String, val author: String, val text: String, val previous: List<ReactionHistory.Event>)
- 
--  private fun preview(entry: FeedEntry): Preview? {
-+  private fun preview(entry: FeedEntry, overview: Boolean): Preview? {
-     val record = SignalDatabase.messages.getMessageRecordOrNull(entry.messageId) ?: return null
-     if (record.isRemoteDelete) return null
-     fun name(id: RecipientId): String = if (id == Recipient.self().id) {
-@@ -171,34 +175,51 @@ class RecentReactionsActivity : PassphraseRequiredActivity() {
-       body.isBlank() -> getString(R.string.recent_reactions_attachment)
-       else -> body
-     }
--    return Preview(name(entry.chat), name(entry.reaction.author), "${name(record.fromRecipient.id)}: $snippet")
-+    val previous = if (overview) emptyList() else {
-+      val author = entry.reaction.author
-+      val events = ReactionHistory.events(entry.messageId, author)[author].orEmpty()
-+      ReactionHistory.previous(events, entry.removed)
-+    }
-+    return Preview(name(entry.chat), name(entry.reaction.author), "${name(record.fromRecipient.id)}: $snippet", previous)
-   }
- 
-   @Composable
-   private fun ReactionRow(entry: FeedEntry, overview: Boolean, onClick: (FeedEntry, String) -> Unit) {
-     val loaded by produceState<Result<Preview?>?>(null, entry) {
--      value = withContext(Dispatchers.IO) { runCatching { preview(entry) } }
-+      value = withContext(Dispatchers.IO) { runCatching { preview(entry, overview) } }
-     }
-     val row = loaded?.getOrNull()
-     if (loaded != null && row == null) {
-       Text(stringResource(R.string.recent_reactions_missing), modifier = Modifier.padding(16.dp))
-       return
-     }
--    val time = DateUtils.formatDateTime(this, entry.reaction.dateReceived, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
-+    val time = ReactionHistoryRows.time(this, entry.reaction.dateReceived)
-+    val status = if (entry.removed) "${stringResource(R.string.reaction_history_removed)} · $time" else time
-+    var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
-     ListItem(
--      leadingContent = { Text(entry.reaction.emoji, style = MaterialTheme.typography.headlineSmall) },
-+      leadingContent = { Text(if (entry.removed) "−" else entry.reaction.emoji, style = MaterialTheme.typography.headlineSmall) },
-       headlineContent = {
-         Text(if (overview) row?.chat.orEmpty() else row?.author.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-       },
-       supportingContent = {
-         if (row != null) {
-           Column {
--            Text(if (overview) "${row.author} · $time" else time, style = MaterialTheme.typography.labelMedium)
-+            Text(if (overview) "${row.author} · $status" else status, style = MaterialTheme.typography.labelMedium)
-             Text(row.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-+            if (row.previous.size > 4 && !expanded) {
-+              TextButton(onClick = { expanded = true }) { Text(stringResource(R.string.reaction_history_expand)) }
-+            } else if (row.previous.isNotEmpty()) {
-+              Text(
-+                text = ReactionHistoryRows.describe(this@RecentReactionsActivity, row.previous),
-+                modifier = Modifier.padding(start = 12.dp, top = 6.dp),
-+                color = MaterialTheme.colorScheme.onSurfaceVariant,
-+                style = MaterialTheme.typography.bodySmall
-+              )
-+            }
-           }
-         }
-       },
--      modifier = Modifier.clickable(enabled = row != null) { if (row != null) onClick(entry, row.chat) }
-+      modifier = Modifier.alpha(if (entry.removed) 0.7f else 1f).clickable(enabled = row != null) { if (row != null) onClick(entry, row.chat) }
-     )
+   private long getLatestTimestamp(List<ReactionDetails> reactions) {
+     return reactions.stream()
+-                    .max(Comparator.comparingLong(ReactionDetails::getTimestamp))
+-                    .map(ReactionDetails::getTimestamp)
++                    .max(Comparator.comparingLong(ReactionDetails::getDateReceived))
++                    .map(ReactionDetails::getDateReceived)
+                     .orElse(-1L);
    }
  
 diff --git a/app/src/main/res/layout/reactions_bottom_sheet_dialog_fragment_recipient_item.xml b/app/src/main/res/layout/reactions_bottom_sheet_dialog_fragment_recipient_item.xml
-index b4cda9c..c4fa29f 100644
+index f624ae2..c4fa29f 100644
 --- a/app/src/main/res/layout/reactions_bottom_sheet_dialog_fragment_recipient_item.xml
 +++ b/app/src/main/res/layout/reactions_bottom_sheet_dialog_fragment_recipient_item.xml
-@@ -1,104 +1,131 @@
+@@ -1,81 +1,131 @@
  <?xml version="1.0" encoding="utf-8"?>
 -<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
 +<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -712,10 +845,8 @@ index b4cda9c..c4fa29f 100644
      xmlns:tools="http://schemas.android.com/tools"
 +    android:orientation="vertical"
      android:layout_width="match_parent"
-     android:layout_height="wrap_content"
--    android:minHeight="52dp"
--    android:paddingTop="8dp"
--    android:paddingBottom="8dp"
+-    android:layout_height="52dp"
++    android:layout_height="wrap_content"
      tools:viewBindingIgnore="true">
  
 -    <org.thoughtcrime.securesms.components.AvatarImageView
@@ -746,14 +877,15 @@ index b4cda9c..c4fa29f 100644
 +        android:visibility="gone" />
  
 -    <LinearLayout
--        android:layout_width="0dp"
+-        android:layout_width="wrap_content"
 +    <androidx.constraintlayout.widget.ConstraintLayout
 +        android:layout_width="match_parent"
          android:layout_height="wrap_content"
--        android:layout_marginEnd="8dp"
 -        android:orientation="vertical"
+-        app:layout_constrainedWidth="true"
 -        app:layout_constraintBottom_toBottomOf="parent"
--        app:layout_constraintEnd_toStartOf="@+id/reactions_bottom_view_recipient_timestamps"
+-        app:layout_constraintEnd_toStartOf="@id/reactions_bottom_view_recipient_emoji"
+-        app:layout_constraintHorizontal_bias="0.0"
 -        app:layout_constraintStart_toEndOf="@id/reactions_bottom_view_recipient_avatar"
 -        app:layout_constraintTop_toTopOf="parent">
 +        android:minHeight="52dp"
@@ -789,7 +921,9 @@ index b4cda9c..c4fa29f 100644
 +            app:layout_constraintEnd_toStartOf="@+id/reactions_bottom_view_recipient_timestamps"
 +            app:layout_constraintStart_toEndOf="@id/reactions_bottom_view_recipient_avatar"
 +            app:layout_constraintTop_toTopOf="parent">
-+
+ 
+-        <org.thoughtcrime.securesms.components.FromTextView
+-            android:id="@+id/reactions_bottom_view_recipient_name"
 +            <org.thoughtcrime.securesms.components.FromTextView
 +                android:id="@+id/reactions_bottom_view_recipient_name"
 +                style="@style/Signal.Text.BodyLarge"
@@ -816,10 +950,7 @@ index b4cda9c..c4fa29f 100644
 +                tools:text="Tap to remove"
 +                tools:visibility="visible" />
 +        </LinearLayout>
- 
--        <org.thoughtcrime.securesms.components.FromTextView
--            android:id="@+id/reactions_bottom_view_recipient_name"
--            style="@style/Signal.Text.BodyLarge"
++
 +        <androidx.constraintlayout.widget.Guideline
 +            android:id="@+id/reactions_bottom_view_timestamp_start"
              android:layout_width="wrap_content"
@@ -828,7 +959,8 @@ index b4cda9c..c4fa29f 100644
 -            android:ellipsize="end"
 -            android:gravity="center_vertical"
 -            android:maxLines="2"
--            android:textColor="@color/signal_colorOnSurface"
+-            android:textAppearance="@style/TextAppearance.Signal.Body1.Bold"
+-            android:textColor="@color/signal_text_primary"
 -            tools:text="@tools:sample/full_names" />
 +            android:orientation="vertical"
 +            app:layout_constraintGuide_percent="0.4" />
@@ -860,12 +992,6 @@ index b4cda9c..c4fa29f 100644
 +            app:layout_constraintTop_toTopOf="parent"
 +            tools:text="Gesendet 14:32&#10;Empfangen 14:33" />
  
--    <androidx.constraintlayout.widget.Guideline
--        android:id="@+id/reactions_bottom_view_timestamp_start"
--        android:layout_width="wrap_content"
--        android:layout_height="wrap_content"
--        android:orientation="vertical"
--        app:layout_constraintGuide_percent="0.4" />
 +        <org.thoughtcrime.securesms.components.emoji.EmojiTextView
 +            android:id="@+id/reactions_bottom_view_recipient_emoji"
 +            android:layout_width="wrap_content"
@@ -878,35 +1004,11 @@ index b4cda9c..c4fa29f 100644
 +            app:layout_constraintEnd_toEndOf="parent"
 +            app:layout_constraintTop_toTopOf="parent"
 +            tools:ignore="SpUsage" />
-+
-+
-+    </androidx.constraintlayout.widget.ConstraintLayout>
  
-     <TextView
--        android:id="@id/reactions_bottom_view_recipient_timestamps"
--        style="@style/Signal.Text.BodyMedium"
--        android:layout_width="wrap_content"
-+        android:id="@+id/reaction_history_events"
-+        android:layout_width="match_parent"
-         android:layout_height="wrap_content"
--        android:gravity="end"
-+        android:paddingStart="60dp"
-+        android:paddingEnd="16dp"
-+        android:paddingBottom="8dp"
-+        android:lineSpacingExtra="4dp"
-         android:textColor="@color/signal_colorOnSurfaceVariant"
--        app:layout_constrainedWidth="true"
--        app:layout_constraintBottom_toBottomOf="parent"
--        app:layout_constraintEnd_toStartOf="@id/reactions_bottom_view_recipient_emoji"
--        app:layout_constraintHorizontal_bias="1.0"
--        app:layout_constraintStart_toStartOf="@id/reactions_bottom_view_timestamp_start"
--        app:layout_constraintTop_toTopOf="parent"
--        tools:text="Gesendet 14:32&#10;Empfangen 14:33" />
--
 -    <org.thoughtcrime.securesms.components.emoji.EmojiTextView
 -        android:id="@+id/reactions_bottom_view_recipient_emoji"
 -        android:layout_width="wrap_content"
--        android:layout_height="wrap_content"
+-        android:layout_height="0dp"
 -        android:layout_marginStart="16dp"
 -        android:layout_marginEnd="16dp"
 -        android:gravity="center"
@@ -915,40 +1017,48 @@ index b4cda9c..c4fa29f 100644
 -        app:layout_constraintEnd_toEndOf="parent"
 -        app:layout_constraintTop_toTopOf="parent"
 -        tools:ignore="SpUsage" />
--
--
+ 
++    </androidx.constraintlayout.widget.ConstraintLayout>
+ 
 -</androidx.constraintlayout.widget.ConstraintLayout>
 \ No newline at end of file
++    <TextView
++        android:id="@+id/reaction_history_events"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingStart="60dp"
++        android:paddingEnd="16dp"
++        android:paddingBottom="8dp"
++        android:lineSpacingExtra="4dp"
++        android:textColor="@color/signal_colorOnSurfaceVariant"
 +        android:visibility="gone" />
 +</LinearLayout>
-diff --git a/app/src/main/res/values-de/recent_reactions.xml b/app/src/main/res/values-de/recent_reactions.xml
-index fd7658f..425f9bb 100644
---- a/app/src/main/res/values-de/recent_reactions.xml
-+++ b/app/src/main/res/values-de/recent_reactions.xml
-@@ -10,4 +10,8 @@
-     <string name="recent_reactions_missing">Nachricht nicht mehr verfügbar</string>
-     <string name="recent_reactions_error">Reaktionen konnten nicht geladen werden</string>
-     <string name="recent_reactions_chat">Reaktionen</string>
-+    <string name="reaction_history_title">Reaktionsverlauf</string>
-+    <string name="reaction_history_removed">Entfernt</string>
-+    <string name="reaction_history_section">Entfernte Reaktionen</string>
-+    <string name="reaction_history_expand">Gesamten Verlauf anzeigen</string>
- </resources>
-diff --git a/app/src/main/res/values/recent_reactions.xml b/app/src/main/res/values/recent_reactions.xml
-index fa939ca..2dd000f 100644
---- a/app/src/main/res/values/recent_reactions.xml
-+++ b/app/src/main/res/values/recent_reactions.xml
-@@ -10,4 +10,8 @@
-     <string name="recent_reactions_missing">Message no longer available</string>
-     <string name="recent_reactions_error">Could not load reactions</string>
-     <string name="recent_reactions_chat">Reactions</string>
-+    <string name="reaction_history_title">Reaction history</string>
-+    <string name="reaction_history_removed">Removed</string>
-+    <string name="reaction_history_section">Removed reactions</string>
-+    <string name="reaction_history_expand">Show full history</string>
- </resources>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index e100651..9b238e7 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -2136,6 +2136,7 @@
+ 
+     <!-- ReactionsRecipientAdapter -->
+     <string name="ReactionsRecipientAdapter_you">Du</string>
++    <string name="ReactionsRecipientAdapter_reacted">Reagiert %1$s</string>
+ 
+     <!-- RecaptchaRequiredBottomSheetFragment -->
+     <string name="RecaptchaRequiredBottomSheetFragment_verify_to_continue_messaging">Verifizieren um weiter Nachrichten zu versenden</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 24fc3d8..233cbab 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -2138,6 +2138,7 @@
+ 
+     <!-- ReactionsRecipientAdapter -->
+     <string name="ReactionsRecipientAdapter_you">You</string>
++    <string name="ReactionsRecipientAdapter_reacted">Reacted %1$s</string>
+ 
+     <!-- RecaptchaRequiredBottomSheetFragment -->
+     <string name="RecaptchaRequiredBottomSheetFragment_verify_to_continue_messaging">Verify to continue messaging</string>
 diff --git a/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt b/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt
-index 1110e56..d956313 100644
+index df30402..d956313 100644
 --- a/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt
 +++ b/app/src/test/java/org/thoughtcrime/securesms/components/settings/app/labs/LabsSettingsViewModelTest.kt
 @@ -54,6 +54,8 @@ class LabsSettingsViewModelTest {
@@ -960,10 +1070,20 @@ index 1110e56..d956313 100644
      every { LabsSettingsRepository.setImprovedMessageDeletion(any()) } just Runs
      every { LabsSettingsRepository.setComposeChatList(any()) } just Runs
    }
-@@ -131,6 +133,16 @@ class LabsSettingsViewModelTest {
-     assertThat(viewModel.state.value).isEqualTo(INITIAL_STATE.copy(recentReactions = true))
+@@ -121,6 +123,26 @@ class LabsSettingsViewModelTest {
+     assertThat(viewModel.state.value).isEqualTo(INITIAL_STATE.copy(starredMessages = true))
    }
  
++  @Test
++  fun `RecentReactionsToggled persists and updates state`() = runTest(testDispatcher) {
++    val viewModel = LabsSettingsViewModel(parentEventEmitter = { navigationEvents += it })
++
++    viewModel.onEvent(LabsSettingsEvent.RecentReactionsToggled(true))
++
++    verify { LabsSettingsRepository.setRecentReactions(true) }
++    assertThat(viewModel.state.value).isEqualTo(INITIAL_STATE.copy(recentReactions = true))
++  }
++
 +  @Test
 +  fun `ReactionHistoryToggled persists and updates state`() = runTest(testDispatcher) {
 +    val viewModel = LabsSettingsViewModel(parentEventEmitter = { navigationEvents += it })
@@ -977,14 +1097,69 @@ index 1110e56..d956313 100644
    @Test
    fun `ImprovedMessageDeletionToggled persists and updates state`() = runTest(testDispatcher) {
      val viewModel = LabsSettingsViewModel(parentEventEmitter = { navigationEvents += it })
+diff --git a/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModelTest.kt b/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModelTest.kt
+index 847dfaa..0736507 100644
+--- a/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModelTest.kt
++++ b/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/group/GroupSettingsViewModelTest.kt
+@@ -67,6 +67,7 @@ class GroupSettingsViewModelTest {
+ 
+     every { repository.isDeprecatedOrUnregistered() } returns false
+     every { repository.isStarredMessagesEnabled() } returns false
++    every { repository.isRecentReactionsEnabled() } returns false
+     every { repository.isInternalRecipientDetailsEnabled() } returns false
+     every { repository.isStoriesFeatureEnabled() } returns false
+     every { repository.isAddToStoryAvailable() } returns true
+@@ -100,6 +101,13 @@ class GroupSettingsViewModelTest {
+     return actions
+   }
+ 
++  @Test
++  fun `recent reactions follow the Labs preference`() = runTest(testDispatcher) {
++    assertFalse(createViewModel().state.value.recentReactionsEnabled)
++    every { repository.isRecentReactionsEnabled() } returns true
++    assertTrue(createViewModel().state.value.recentReactionsEnabled)
++  }
++
+   @Test
+   fun `group details populate the state`() = runTest(testDispatcher) {
+     val viewModel = createViewModel()
+diff --git a/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModelTest.kt b/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModelTest.kt
+index fc8f28d..bd9ee9c 100644
+--- a/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModelTest.kt
++++ b/app/src/test/java/org/thoughtcrime/securesms/components/settings/conversation/individual/IndividualSettingsViewModelTest.kt
+@@ -70,6 +70,7 @@ class IndividualSettingsViewModelTest {
+ 
+     every { repository.isDeprecatedOrUnregistered() } returns false
+     every { repository.isStarredMessagesEnabled() } returns false
++    every { repository.isRecentReactionsEnabled() } returns false
+     every { repository.isInternalRecipientDetailsEnabled() } returns false
+     every { repository.isStoriesFeatureEnabled() } returns false
+     every { repository.isBlockable(any()) } returns true
+@@ -110,6 +111,13 @@ class IndividualSettingsViewModelTest {
+     return actions
+   }
+ 
++  @Test
++  fun `recent reactions follow the Labs preference`() = runTest(testDispatcher) {
++    assertFalse(createViewModel().state.value.recentReactionsEnabled)
++    every { repository.isRecentReactionsEnabled() } returns true
++    assertTrue(createViewModel().state.value.recentReactionsEnabled)
++  }
++
+   @Test
+   fun `recipient updates populate the call bar`() = runTest(testDispatcher) {
+     val viewModel = createViewModel()
 diff --git a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt
-index 92143a2..35ddbc0 100644
+index 054b8c9..35ddbc0 100644
 --- a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt
 +++ b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsEvent.kt
-@@ -31,6 +31,9 @@ sealed interface LabsSettingsEvent {
-   /** The user flipped the recent reactions toggle. */
-   data class RecentReactionsToggled(val enabled: Boolean) : LabsSettingsEvent
+@@ -28,6 +28,12 @@ sealed interface LabsSettingsEvent {
+   /** The user flipped the starred messages toggle. */
+   data class StarredMessagesToggled(val enabled: Boolean) : LabsSettingsEvent
  
++  /** The user flipped the recent reactions toggle. */
++  data class RecentReactionsToggled(val enabled: Boolean) : LabsSettingsEvent
++
 +  /** The user flipped the reaction history toggle. */
 +  data class ReactionHistoryToggled(val enabled: Boolean) : LabsSettingsEvent
 +
@@ -992,21 +1167,32 @@ index 92143a2..35ddbc0 100644
    data class ImprovedMessageDeletionToggled(val enabled: Boolean) : LabsSettingsEvent
  
 diff --git a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsScreen.kt b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsScreen.kt
-index 32a4576..3dea16c 100644
+index f7a67f0..3dea16c 100644
 --- a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsScreen.kt
 +++ b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsScreen.kt
-@@ -40,6 +40,7 @@ object LabsSettingsTestTags {
+@@ -39,6 +39,8 @@ object LabsSettingsTestTags {
+   const val ROW_INCOGNITO = "row-incognito"
    const val ROW_BETTER_SEARCH = "row-better-search"
    const val ROW_STARRED_MESSAGES = "row-starred-messages"
-   const val ROW_RECENT_REACTIONS = "row-recent-reactions"
++  const val ROW_RECENT_REACTIONS = "row-recent-reactions"
 +  const val ROW_REACTION_HISTORY = "row-reaction-history"
    const val ROW_IMPROVED_MESSAGE_DELETION = "row-improved-message-deletion"
    const val ROW_COMPOSE_CHAT_LIST = "row-compose-chat-list"
  }
-@@ -129,6 +130,16 @@ fun LabsSettingsScreen(
+@@ -118,6 +120,26 @@ fun LabsSettingsScreen(
          )
        }
  
++      item {
++        Rows.ToggleRow(
++          checked = state.recentReactions,
++          text = "Recent reactions",
++          label = "Show recent reactions in the chat list menu. Browse by chat or filter by received and sent reactions.",
++          onCheckChanged = { onEvent(LabsSettingsEvent.RecentReactionsToggled(it)) },
++          modifier = Modifier.testTag(LabsSettingsTestTags.ROW_RECENT_REACTIONS)
++        )
++      }
++
 +      item {
 +        Rows.ToggleRow(
 +          checked = state.reactionHistory,
@@ -1021,46 +1207,51 @@ index 32a4576..3dea16c 100644
          Rows.ToggleRow(
            checked = state.improvedMessageDeletion,
 diff --git a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsState.kt b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsState.kt
-index eb98045..eb5dcf9 100644
+index 5c6f3b2..eb5dcf9 100644
 --- a/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsState.kt
 +++ b/feature/app-settings/src/main/java/org/signal/appsettings/labs/LabsSettingsState.kt
-@@ -17,6 +17,7 @@ data class LabsSettingsState(
+@@ -16,6 +16,8 @@ data class LabsSettingsState(
+   val incognito: Boolean = false,
    val betterSearch: Boolean = false,
    val starredMessages: Boolean = false,
-   val recentReactions: Boolean = false,
++  val recentReactions: Boolean = false,
 +  val reactionHistory: Boolean = false,
    val improvedMessageDeletion: Boolean = false,
    val composeChatList: Boolean = false
  )
 diff --git a/feature/app-settings/src/test/java/org/signal/appsettings/labs/LabsSettingsScreenTest.kt b/feature/app-settings/src/test/java/org/signal/appsettings/labs/LabsSettingsScreenTest.kt
-index f93710c..86c066e 100644
+index 9c17016..86c066e 100644
 --- a/feature/app-settings/src/test/java/org/signal/appsettings/labs/LabsSettingsScreenTest.kt
 +++ b/feature/app-settings/src/test/java/org/signal/appsettings/labs/LabsSettingsScreenTest.kt
-@@ -51,6 +51,7 @@ class LabsSettingsScreenTest {
+@@ -50,6 +50,8 @@ class LabsSettingsScreenTest {
+       LabsSettingsTestTags.ROW_INCOGNITO to LabsSettingsEvent.IncognitoToggled(true),
        LabsSettingsTestTags.ROW_BETTER_SEARCH to LabsSettingsEvent.BetterSearchToggled(true),
        LabsSettingsTestTags.ROW_STARRED_MESSAGES to LabsSettingsEvent.StarredMessagesToggled(true),
-       LabsSettingsTestTags.ROW_RECENT_REACTIONS to LabsSettingsEvent.RecentReactionsToggled(true),
++      LabsSettingsTestTags.ROW_RECENT_REACTIONS to LabsSettingsEvent.RecentReactionsToggled(true),
 +      LabsSettingsTestTags.ROW_REACTION_HISTORY to LabsSettingsEvent.ReactionHistoryToggled(true),
        LabsSettingsTestTags.ROW_IMPROVED_MESSAGE_DELETION to LabsSettingsEvent.ImprovedMessageDeletionToggled(true),
        LabsSettingsTestTags.ROW_COMPOSE_CHAT_LIST to LabsSettingsEvent.ComposeChatListToggled(true)
      )
 diff --git a/lib/storage/src/main/java/org/signal/storage/keyvalue/LabsValues.kt b/lib/storage/src/main/java/org/signal/storage/keyvalue/LabsValues.kt
-index 4f0baf5..e85e10f 100644
+index a42b64b..e85e10f 100644
 --- a/lib/storage/src/main/java/org/signal/storage/keyvalue/LabsValues.kt
 +++ b/lib/storage/src/main/java/org/signal/storage/keyvalue/LabsValues.kt
-@@ -8,6 +8,7 @@ class LabsValues(store: KeyValueStore, private val isInternalUser: () -> Boolean
+@@ -7,6 +7,8 @@ class LabsValues(store: KeyValueStore, private val isInternalUser: () -> Boolean
+     const val INCOGNITO: String = "labs.incognito"
      const val BETTER_SEARCH: String = "labs.better_search"
      const val STARRED_MESSAGES: String = "labs.starred_messages"
-     const val RECENT_REACTIONS: String = "labs.bird_recent_reactions"
++    const val RECENT_REACTIONS: String = "labs.bird_recent_reactions"
 +    const val REACTION_HISTORY: String = "labs.bird_reaction_history"
      const val MUTE_BREAKTHROUGH_NOTIFICATIONS: String = "labs.mute_breakthrough_notifications"
      const val IMPROVED_MESSAGE_DELETION: String = "labs.improved_message_deletion"
      const val COMPOSE_CHAT_LIST: String = "labs.compose_chat_list"
-@@ -29,6 +30,7 @@ class LabsValues(store: KeyValueStore, private val isInternalUser: () -> Boolean
+@@ -27,6 +29,9 @@ class LabsValues(store: KeyValueStore, private val isInternalUser: () -> Boolean
+ 
    var starredMessages by booleanValue(STARRED_MESSAGES, true).falseForExternalUsers()
  
-   var recentReactions by booleanValue(RECENT_REACTIONS, false).falseForExternalUsers()
++  var recentReactions by booleanValue(RECENT_REACTIONS, false).falseForExternalUsers()
 +  var reactionHistory by booleanValue(REACTION_HISTORY, false).falseForExternalUsers()
- 
++
    var improvedMessageDeletion by booleanValue(IMPROVED_MESSAGE_DELETION, true).falseForExternalUsers()
  
+   var composeChatList by booleanValue(COMPOSE_CHAT_LIST, false).falseForExternalUsers()

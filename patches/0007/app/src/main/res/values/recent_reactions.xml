@@ -1,0 +1,17 @@
+<resources>
+    <string name="recent_reactions_title">Recent reactions</string>
+    <string name="recent_reactions_all">All</string>
+    <string name="recent_reactions_received">Received</string>
+    <string name="recent_reactions_sent">Sent</string>
+    <string name="recent_reactions_you">You</string>
+    <string name="recent_reactions_attachment">Attachment</string>
+    <string name="recent_reactions_disappearing">Disappearing message</string>
+    <string name="recent_reactions_empty">No reactions for this filter</string>
+    <string name="recent_reactions_missing">Message no longer available</string>
+    <string name="recent_reactions_error">Could not load reactions</string>
+    <string name="recent_reactions_chat">Reactions</string>
+    <string name="reaction_history_title">Reaction history</string>
+    <string name="reaction_history_removed">Removed</string>
+    <string name="reaction_history_section">Removed reactions</string>
+    <string name="reaction_history_expand">Show full history</string>
+</resources>

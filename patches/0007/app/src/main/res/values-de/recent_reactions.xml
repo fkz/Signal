@@ -1,0 +1,17 @@
+<resources>
+    <string name="recent_reactions_title">Letzte Reaktionen</string>
+    <string name="recent_reactions_all">Alle</string>
+    <string name="recent_reactions_received">Erhalten</string>
+    <string name="recent_reactions_sent">Gesendet</string>
+    <string name="recent_reactions_you">Du</string>
+    <string name="recent_reactions_attachment">Anhang</string>
+    <string name="recent_reactions_disappearing">Verschwindende Nachricht</string>
+    <string name="recent_reactions_empty">Keine Reaktionen für diesen Filter</string>
+    <string name="recent_reactions_missing">Nachricht nicht mehr verfügbar</string>
+    <string name="recent_reactions_error">Reaktionen konnten nicht geladen werden</string>
+    <string name="recent_reactions_chat">Reaktionen</string>
+    <string name="reaction_history_title">Reaktionsverlauf</string>
+    <string name="reaction_history_removed">Entfernt</string>
+    <string name="reaction_history_section">Entfernte Reaktionen</string>
+    <string name="reaction_history_expand">Gesamten Verlauf anzeigen</string>
+</resources>
