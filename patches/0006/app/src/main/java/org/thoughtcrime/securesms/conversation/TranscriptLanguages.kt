@@ -1,9 +1,15 @@
 package org.thoughtcrime.securesms.conversation
 
 import android.content.Context
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import org.thoughtcrime.securesms.R
@@ -27,6 +33,17 @@ internal object TranscriptLanguages {
       if (detect) add(AUTO)
       addAll(recent.filter { it in codes }.distinct().take(3 - size))
     }
+  }
+
+  fun providerHeader(parent: LinearLayout, name: CharSequence, packageName: String) {
+    parent.addView(TextView(parent.context).apply {
+      textSize = 12f
+      text = SpannableStringBuilder(name.toString()).apply {
+        setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(RelativeSizeSpan(17f / 12f), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append("  ").append(packageName)
+      }
+    })
   }
 
   fun button(group: LinearLayout, title: String, click: () -> Unit) {

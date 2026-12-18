@@ -1,6 +1,5 @@
 <resources>
     <string name="audio_transcribe">Transkribieren</string>
-    <string name="audio_transcribe_choose">Welche App soll die Aufnahme erhalten? Sie kann eine Kopie behalten.</string>
     <string name="audio_transcribe_missing">Installiere eine App für Open Transcribe oder aktiviere in Anti-Vocale unter Einstellungen → Automatisierung die Open Transcribe API.</string>
     <string name="audio_transcribe_failed">Transkription fehlgeschlagen. Zum Wiederholen die Audionachricht gedrückt halten.</string>
     <string name="audio_transcribe_model">Richte zuerst ein Spracherkennungsmodell in der Transkriptionsapp ein.</string>

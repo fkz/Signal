@@ -1,6 +1,5 @@
 <resources>
     <string name="audio_transcribe">Transcribe</string>
-    <string name="audio_transcribe_choose">Which app should receive this audio? It may keep a copy.</string>
     <string name="audio_transcribe_missing">Install an Open Transcribe provider or enable the Open Transcribe API in Anti-Vocale under Settings → Automation.</string>
     <string name="audio_transcribe_failed">Transcription failed. Long press the audio to try again.</string>
     <string name="audio_transcribe_model">Set up a speech recognition model in the transcription app first.</string>

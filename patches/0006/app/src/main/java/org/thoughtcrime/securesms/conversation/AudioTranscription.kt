@@ -416,10 +416,12 @@ object AudioTranscription {
       val inset = (24 * resources.displayMetrics.density).toInt()
       setPadding(inset, inset / 2, inset, 0)
     }
-    content.addView(TextView(content.context).apply {
-      setText(if (automatic) R.string.transcript_consent else R.string.audio_transcribe_choose)
-      setPadding(0, 0, 0, (16 * resources.displayMetrics.density).toInt())
-    })
+    if (automatic) {
+      content.addView(TextView(content.context).apply {
+        setText(R.string.transcript_consent)
+        setPadding(0, 0, 0, (16 * resources.displayMetrics.density).toInt())
+      })
+    }
     val dialog = builder
       .setTitle(if (automatic) R.string.transcript_auto_title else R.string.audio_transcribe)
       .setView(ScrollView(builder.context).apply { addView(content) })
@@ -435,12 +437,7 @@ object AudioTranscription {
     val tasks = services.map { service ->
       val provider = ComponentName(service.packageName, service.name)
       val id = provider.flattenToString()
-      content.addView(TextView(content.context).apply {
-        text = service.applicationInfo.loadLabel(context.packageManager)
-        textSize = 18f
-        setTypeface(typeface, android.graphics.Typeface.BOLD)
-      })
-      content.addView(TextView(content.context).apply { text = provider.packageName })
+      TranscriptLanguages.providerHeader(content, service.applicationInfo.loadLabel(context.packageManager), provider.packageName)
       val group = LinearLayout(content.context).apply { orientation = LinearLayout.VERTICAL }
       content.addView(group)
       val status = TextView(content.context).apply { setText(R.string.transcript_loading_languages) }
