@@ -9,6 +9,9 @@ SOURCE = Path(__file__).resolve().parents[1] / "work/app/src/main/java/org/thoug
 TABLE = (SOURCE / "AudioTranscriptTable.kt").read_text()
 CREATE = TABLE.split('const val CREATE_TABLE = """', 1)[1].split('"""', 1)[0]
 MESSAGE_CHECK, ATTACHMENT_CHECK = re.findall(r'\.where\("([^"]+)"', TABLE.split("fun save(", 1)[1])
+GET, = re.findall(r'\.where\("([^"]+)"', TABLE.split("fun save(", 1)[0])
+READ_COLUMNS = re.findall(r'cursor\.require\w+\("(\w+)"', TABLE)
+WRITE_COLUMNS = re.findall(r'"(\w+)" to ', TABLE.split("db.insertInto(", 1)[1])
 SEGMENTS = [[0, 750, "Guten"], [750, 1620, "Tag!"]]
 
 
@@ -28,13 +31,37 @@ class TranscriptTest(unittest.TestCase):
         self.save("Guten Tag!")
 
     def save(self, text):
-        self.db.execute("""
-            INSERT OR REPLACE INTO fkz_audio_transcript
-              (message_id, attachment_id, transcript, provider_package, provider_service,
-               provider_label, provider_version, completed_at_ms, contract_version, engine_id,
-               engine_version, language_hint, segments_json)
-            VALUES (1, 2, ?, 'com.example', 'Service', 'Example', '1', 12345, 3, 'engine', '2', '', ?)
-        """, (text, json.dumps(SEGMENTS)))
+        values = {
+            "message_id": 1, "attachment_id": 2, "transcript": text,
+            "provider_package": "com.example", "provider_service": "Service",
+            "provider_label": "Example", "provider_version": "1", "completed_at_ms": 12345,
+            "contract_version": 1, "engine_id": "engine", "engine_version": "2",
+            "language_hint": "de", "model_name": None, "segments_json": json.dumps(SEGMENTS),
+        }
+        self.assertCountEqual(WRITE_COLUMNS, values.keys())
+        self.assertIn("conflictStrategy = SQLiteDatabase.CONFLICT_REPLACE", TABLE)
+        columns = ", ".join(WRITE_COLUMNS)
+        params = ", ".join(":" + key for key in WRITE_COLUMNS)
+        self.db.execute(f"INSERT OR REPLACE INTO fkz_audio_transcript ({columns}) VALUES ({params})", values)
+        return values
+
+    def test_read_by_message_and_attachment(self):
+        values = self.save("Hallo")
+        self.assertCountEqual(READ_COLUMNS, values.keys() - {"message_id", "attachment_id"})
+        query = f"SELECT {', '.join(READ_COLUMNS)} FROM fkz_audio_transcript WHERE {GET}"
+        self.assertEqual(self.db.execute(query, (1, 2)).fetchone(),
+                         tuple(values[key] for key in READ_COLUMNS))
+        for ids in ((1, 3), (3, 2)):
+            self.assertIsNone(self.db.execute(query, ids).fetchone())
+
+    def test_unique_message_and_attachment(self):
+        self.db.execute("INSERT INTO message VALUES (3, 123, 0, NULL)")
+        self.db.execute("INSERT INTO attachment VALUES (4, 1, 'other')")
+        for field, value in (("message_id", 3), ("attachment_id", 4)):
+            columns = ", ".join(str(value) if key == field else key for key in WRITE_COLUMNS)
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "UNIQUE"):
+                self.db.execute(f"INSERT INTO fkz_audio_transcript ({', '.join(WRITE_COLUMNS)}) "
+                                f"SELECT {columns} FROM fkz_audio_transcript")
 
     def test_reopening_keeps_metadata_and_upstream_version(self):
         self.db.execute(CREATE)
