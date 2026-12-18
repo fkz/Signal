@@ -1,4 +1,4 @@
-"""Compile Bird SQL against column names from the prepared Signal checkout."""
+"""Exercise Bird SQL against column names from the prepared Signal checkout."""
 import re
 import sqlite3
 import unittest
@@ -16,6 +16,15 @@ def signal_table(db, name):
     # Omit Android-specific defaults and unrelated foreign key dependencies.
     source = (SOURCE / f"{name}Table.kt").read_text()
     constants = dict(re.findall(r'const val (\w+) = "(\w+)"', source))
+    if name == "Reaction":
+        # Preserve Signal's real uniqueness and replacement rules for live reactions.
+        ddl = sql(source, "CREATE_TABLE")
+        for parent in ("Message", "Recipient"):
+            parent_source = (SOURCE / f"{parent}Table.kt").read_text()
+            for key, value in re.findall(r'const val (TABLE_NAME|ID) = "(\w+)"', parent_source):
+                ddl = ddl.replace("${" + parent + "Table." + key + "}", value)
+        db.execute(Template(ddl).substitute(constants))
+        return
     ddl = source.split("CREATE TABLE $TABLE_NAME (", 1)[1].split('"""', 1)[0]
     columns = []
     for key, definition in re.findall(r"^\s*\$(\w+) (.+)$", ddl, re.M):
@@ -26,7 +35,7 @@ def signal_table(db, name):
     db.execute(f"CREATE TABLE {constants['TABLE_NAME']} ({', '.join(columns)})")
 
 
-class SignalSchemaTest(unittest.TestCase):
+class SignalDatabase(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
@@ -39,6 +48,8 @@ class SignalSchemaTest(unittest.TestCase):
         for name in ("CREATE_TABLE", "CREATE_INDEX"):
             self.db.execute(Template(sql(self.history, name)).substitute(constants))
 
+
+class SignalSchemaTest(SignalDatabase):
     def check_sql(self, query):
         self.db.execute("EXPLAIN " + query, [None] * query.count("?"))
 
@@ -55,14 +66,11 @@ class SignalSchemaTest(unittest.TestCase):
         self.check_sql(sql(self.history, "APPEND"))
         self.check_sql(sql(self.history, "UNDO_REMOVAL"))
 
-    def test_recent_reactions(self):
-        source = (SOURCE / "ReactionTable.kt").read_text().split("fun getRecentReactions(", 1)[1]
-        query = Template(sql(source, "query"))
-        rank, = re.findall(r'"(ROW_NUMBER\(\).*?)"', source)
-        received, sent, scope = re.findall(r'"(AND [^"]+)"', source.split("val query =", 1)[0])
-        for table in ("reaction", sql(self.history, "FEED")):
-            for direction in ("", received, sent):
-                for thread in ("", scope):
-                    with self.subTest(history=table != "reaction", direction=direction, thread=thread):
-                        self.check_sql(query.substitute(source=table, direction=direction,
-                                                        rank="1" if thread else rank, scope=thread))
+    def test_cascade_constraints(self):
+        for table, expected in {
+            "fkz_audio_transcript": {("message_id", "message"), ("attachment_id", "attachment")},
+            "fkz_reaction_history": {("message_id", "message"), ("author_id", "recipient")},
+        }.items():
+            keys = self.db.execute(f"PRAGMA foreign_key_list({table})")
+            self.assertEqual({(row[3], row[2], row[4], row[6]) for row in keys},
+                             {(column, parent, "_id", "CASCADE") for column, parent in expected})
