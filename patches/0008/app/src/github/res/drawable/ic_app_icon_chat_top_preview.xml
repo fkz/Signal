@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp"
+    android:viewportWidth="72" android:viewportHeight="72">
+    <path android:fillColor="@color/bird_bg_chat" android:pathData="M0,0 H72 V72 H0 Z" />
+    <group android:translateX="-18" android:translateY="-18">
+        <path android:fillColor="#A6E6FF" android:pathData="M71,42.5 L82,42.5 L76.5,46.5 Z" />
+        <path android:fillColor="#A6E6FF" android:pathData="M70.5,43.7 L76.5,48.1 L82.5,43.7 L82.5,50.5 L70.5,50.5 Z" />
+        <!-- Kingfisher icon.svg by Hogweard, W.carter and Andreas Trepte, CC BY-SA 2.5. -->
+        <group android:scaleX="-0.117" android:scaleY="0.117"
+            android:translateX="95.5" android:translateY="28.5">
+            <path android:fillColor="#FFFFFF" android:pathData="@string/bird_launcher_path" />
+        </group>
+    </group>
+</vector>

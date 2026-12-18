@@ -1,0 +1,5 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/bird_bg_signal_dark_variant" />
+    <foreground android:drawable="@drawable/bird_signal_dark_variant" />
+    <monochrome android:drawable="@drawable/bird_monochrome" />
+</adaptive-icon>
