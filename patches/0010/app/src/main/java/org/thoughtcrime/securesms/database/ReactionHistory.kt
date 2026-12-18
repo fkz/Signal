@@ -54,10 +54,10 @@ object ReactionHistory {
           """DELETE FROM fkz_reaction_history WHERE _id = (
             SELECT _id FROM fkz_reaction_history WHERE message_id = ? AND author_id = ? ORDER BY _id DESC LIMIT 1
           ) AND (emoji IS NULL) = ?""",
-          arrayOf(message, id, if (event.emoji == null) 0 else 1)
+          arrayOf<Any>(message, id, if (event.emoji == null) 0 else 1)
         )
       } else {
-        db.execSQL(APPEND, arrayOf(id, event.emoji, event.sent, event.received, id, message))
+        db.execSQL(APPEND, arrayOf<Any?>(id, event.emoji, event.sent, event.received, id, message))
       }
     } catch (e: SQLException) {
       Log.w("ReactionHistory", "Could not record reaction change", e)
