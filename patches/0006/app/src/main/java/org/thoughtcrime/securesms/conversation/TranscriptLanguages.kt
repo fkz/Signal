@@ -97,7 +97,8 @@ internal object TranscriptLanguages {
       val name = context.getString(title)
       chip(if (quick.isEmpty()) name else "…", name) {
         val collator = Collator.getInstance()
-        more(codes.sortedWith { a, b -> collator.compare(label(context, a), label(context, b)) })
+        val sorted = codes.sortedWith { a, b -> collator.compare(label(context, a), label(context, b)) }
+        more(if (detect) listOf(AUTO) + sorted else sorted)
       }
     }
   }
