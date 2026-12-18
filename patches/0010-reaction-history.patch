@@ -464,7 +464,7 @@ index 5e07a00..1bfe5d2 100644
        recipientsAdapter.submitList(emojiCounts);
      }));
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt
-index fccba79..40eedab 100644
+index fccba79..c854c47 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/ReactionsRepository.kt
 @@ -6,10 +6,12 @@ import io.reactivex.rxjava3.schedulers.Schedulers
@@ -494,7 +494,7 @@ index fccba79..40eedab 100644
          dateSent = reaction.dateSent,
 -        dateReceived = reaction.dateReceived
 +        dateReceived = reaction.dateReceived,
-+        previous = ReactionHistory.previous(history.remove(reaction.author).orEmpty(), reaction.emoji)
++        previous = history.remove(reaction.author).orEmpty()
        )
      }
 +    if (!SignalStore.labs.reactionHistory) return active
@@ -502,7 +502,7 @@ index fccba79..40eedab 100644
 +    val removed = history.mapNotNull { (author, events) ->
 +      val latest = events.first()
 +      if (latest.emoji != null) return@mapNotNull null
-+      ReactionDetails(Recipient.resolved(author), "", "", latest.sent, latest.received, removed = true, previous = events.drop(1))
++      ReactionDetails(Recipient.resolved(author), "", "", latest.sent, latest.received, removed = true, previous = ReactionHistory.previous(events, removed = true))
 +    }
 +    return active.sortedByDescending { it.dateReceived } + removed.sortedByDescending { it.dateReceived }
    }
@@ -521,7 +521,7 @@ index 737cc0b..f7101e5 100644
                                                                   .entrySet().stream()
                                                              .sorted(this::compareReactions)
 diff --git a/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
-index 70fc269..d181520 100644
+index 70fc269..e5e4d47 100644
 --- a/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
 +++ b/app/src/main/java/org/thoughtcrime/securesms/reactions/RecentReactionsActivity.kt
 @@ -3,7 +3,6 @@ package org.thoughtcrime.securesms.reactions
@@ -588,7 +588,7 @@ index 70fc269..d181520 100644
 +    val previous = if (overview) emptyList() else {
 +      val author = entry.reaction.author
 +      val events = ReactionHistory.events(entry.messageId, author)[author].orEmpty()
-+      ReactionHistory.previous(events, entry.reaction.emoji.takeUnless { entry.removed })
++      ReactionHistory.previous(events, entry.removed)
 +    }
 +    return Preview(name(entry.chat), name(entry.reaction.author), "${name(record.fromRecipient.id)}: $snippet", previous)
    }

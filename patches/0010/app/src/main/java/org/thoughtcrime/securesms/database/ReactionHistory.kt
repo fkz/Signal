@@ -26,39 +26,44 @@ object ReactionHistory {
 
   data class Event(val emoji: String?, val sent: Long, val received: Long)
 
-  // One statement in the existing reaction transaction. Seed a pre-existing reaction
-  // only when it differs from the last recorded state (including gaps while disabled).
+  // Archive only the displaced row, before Signal replaces or deletes it. A removal
+  // appends its marker in the same statement. Missing and unchanged rows emit nothing.
   private const val APPEND = """
     INSERT INTO fkz_reaction_history(message_id, author_id, emoji, date_sent, date_received)
-    WITH change AS (
-      SELECT m._id AS mid, ? AS author, r.emoji AS old, r.date_sent AS sent, r.date_received AS received,
-             ? AS next, ? AS next_sent, ? AS next_received
-      FROM message m LEFT JOIN reaction r ON r.message_id = m._id AND r.author_id = ?
-      WHERE m._id = ? AND m.expires_in = 0 AND m.view_once = 0 AND m.deleted_by IS NULL
+    WITH prior AS (
+      SELECT r.message_id, r.author_id, r.emoji, r.date_sent, r.date_received
+      FROM reaction r JOIN message m ON m._id = r.message_id
+      WHERE r.message_id = ? AND r.author_id = ? AND r.emoji IS NOT ?
+        AND m.expires_in = 0 AND m.view_once = 0 AND m.deleted_by IS NULL
         AND m.story_type = 0 AND m.parent_story_id <= 0
     )
-    SELECT mid, author, old, sent, received FROM change
-    WHERE old IS NOT NULL AND old IS NOT next AND old IS NOT (
-      SELECT emoji FROM fkz_reaction_history WHERE message_id = mid AND author_id = author ORDER BY _id DESC LIMIT 1
-    )
+    SELECT * FROM prior
     UNION ALL
-    SELECT mid, author, next, next_sent, next_received FROM change WHERE old IS NOT next
+    SELECT message_id, author_id, NULL, ?, ? FROM prior WHERE ? IS NULL
+  """
+
+  // Undo only the matching removal pair, never a previous cycle with the same emoji.
+  private const val UNDO_REMOVAL = """
+    DELETE FROM fkz_reaction_history WHERE _id IN (
+      WITH recent AS (
+        SELECT _id, emoji, date_sent, date_received FROM fkz_reaction_history
+        WHERE message_id = ? AND author_id = ? ORDER BY _id DESC LIMIT 2
+      )
+      SELECT _id FROM recent
+      WHERE (SELECT emoji FROM recent ORDER BY _id DESC LIMIT 1) IS NULL
+        AND EXISTS (SELECT 1 FROM recent WHERE emoji = ? AND date_sent = ? AND date_received = ?)
+    )
   """
 
   internal fun record(db: SQLiteDatabase, message: Long, author: RecipientId, event: Event, undo: Boolean) {
     try {
       val id = author.serialize()
-      if (undo) {
-        // A failed send is a local rollback, not another reaction by the user.
-        db.execSQL(
-          """DELETE FROM fkz_reaction_history WHERE _id = (
-            SELECT _id FROM fkz_reaction_history WHERE message_id = ? AND author_id = ? ORDER BY _id DESC LIMIT 1
-          ) AND (emoji IS NULL) = ?""",
-          arrayOf<Any>(message, id, if (event.emoji == null) 0 else 1)
-        )
-      } else {
-        db.execSQL(APPEND, arrayOf<Any?>(id, event.emoji, event.sent, event.received, id, message))
+      if (!undo) {
+        db.execSQL(APPEND, arrayOf<Any?>(message, id, event.emoji, event.sent, event.received, event.emoji))
+      } else if (event.emoji != null) {
+        db.execSQL(UNDO_REMOVAL, arrayOf<Any>(message, id, event.emoji, event.sent, event.received))
       }
+      // A failed addition was never archived. Leave earlier events alone.
     } catch (e: SQLException) {
       Log.w("ReactionHistory", "Could not record reaction change", e)
     }
@@ -89,8 +94,9 @@ object ReactionHistory {
     return result
   }
 
-  fun previous(events: List<Event>, current: String?): List<Event> {
-    return if (events.firstOrNull()?.emoji == current) events.drop(1) else events
+  fun previous(events: List<Event>, removed: Boolean): List<Event> {
+    // Only the removal marker can already be in the header.
+    return if (removed && events.firstOrNull()?.emoji == null) events.drop(1) else events
   }
 
   // Negative ids keep removed entries distinct from live reaction ids in the lazy list.

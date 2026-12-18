@@ -10,22 +10,20 @@ class ReactionHistoryTest {
   private val removed = Event(null, 5, 6)
 
   @Test
-  fun latestEventAppearsOnlyInHeader() {
-    val events = listOf(removed, changed, first)
-    assertEquals(listOf(changed, first), ReactionHistory.previous(events, null))
-    assertEquals(listOf(first), ReactionHistory.previous(listOf(changed, first), changed.emoji))
+  fun activeReactionKeepsAllArchivedStates() {
+    val events = listOf(changed, first)
+    assertEquals(events, ReactionHistory.previous(events, removed = false))
+  }
+
+  @Test
+  fun onlyNewestRemovalAppearsInHeader() {
+    val events = listOf(removed, changed, removed.copy(sent = 2, received = 3), first)
+    assertEquals(events.drop(1), ReactionHistory.previous(events, removed = true))
   }
 
   @Test
   fun reactivationPreservesPriorRemovalAndRepeatedEmoji() {
-    val repeated = first.copy(sent = 7, received = 8)
-    val events = listOf(repeated, removed, changed, first)
-    assertEquals(listOf(removed, changed, first), ReactionHistory.previous(events, repeated.emoji))
-  }
-
-  @Test
-  fun unrecordedCurrentStateDoesNotHideEarlierEvents() {
-    val events = listOf(removed, first)
-    assertEquals(events, ReactionHistory.previous(events, changed.emoji))
+    val events = listOf(removed, changed, first)
+    assertEquals(events, ReactionHistory.previous(events, removed = false))
   }
 }
