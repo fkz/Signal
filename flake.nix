@@ -69,7 +69,7 @@
         git -C work tag "${tag}"
         bash scripts/prepare.sh --existing
         cp -r ${./tests} tests
-        python3 tests/test_audio_transcript.py
+        python3 -B -m unittest discover -s tests
         substituteInPlace work/gradle/wrapper/gradle-wrapper.properties \
           --replace-fail 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.6.0-all.zip' 'distributionUrl=file://${gradleZip}/gradle-9.6.0-all.zip'
         echo "android.aapt2FromMavenOverride=$ANDROID_HOME/build-tools/36.0.0/aapt2" >> work/gradle.properties

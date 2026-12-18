@@ -25,7 +25,7 @@ export GRADLE_USER_HOME
 mkdir -p "$GRADLE_USER_HOME"
 cat "$dev/offline.gradle" scripts/preview.gradle > "$GRADLE_USER_HOME/init.gradle.new"
 mv "$GRADLE_USER_HOME/init.gradle.new" "$GRADLE_USER_HOME/init.gradle"
-python3 tests/test_audio_transcript.py
+python3 -B -m unittest discover -s tests
 echo "Starting offline Gradle preview build"
 bash scripts/build.sh --preview
 
