@@ -25,6 +25,17 @@ Scan the QR code on [Bird’s repository page](https://fkz.github.io/Signal/) to
 
 </details>
 
+## Changes from Signal
+
+- **Voice message transcription** — Transcribe downloaded voice messages with [Open Transcribe](https://github.com/23rd/Scrib/blob/master/CONTRACT.md) apps, with synced playback, language shortcuts and optional automatic transcription.
+- **Share attachments from chat** — Share a single downloaded voice message, photo, video or document directly from the message menu (excluding albums and view-once media).
+- **Reaction timestamps, feed and history** — See when reactions were sent, and optionally enable **Recent reactions** and local **Reaction history** (changed and removed reactions) in **Settings → Labs**.
+- **Contact linked devices** — View how many secondary sessions Bird knows for a contact in one-to-one profiles (adapted from [Molly](https://github.com/mollyim/mollyim-android/commit/4c4bc29f2b6492e7bca0ced259b7b9c4b824b45f)).
+- **Labs and Internal Details** — Unlock Signal’s **Settings → Labs**, **Settings → Internal Settings** and message/conversation **Internal Details** in release builds.
+- **Separate identity and Bird branding** — Installs alongside official Signal under `io.github.fkz.signal` with separate storage, F-Droid updates and Bird launcher, splash and notification icons.
+
+All changes are maintained as patches in [`patches/`](patches).
+
 ## License
 
 Signal Android and Bird’s code patches share the same [GNU AGPLv3](https://github.com/signalapp/Signal-Android/blob/v8.39.2/LICENSE) terms. When distributing builds, include the applicable license and make the complete corresponding source available.
