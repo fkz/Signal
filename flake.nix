@@ -111,26 +111,54 @@
             branch = "main";
           };
         };
-        vm.configuration = { pkgs, ... }: {
-          environment.systemPackages = with pkgs; [
-            jq
-            openssl
-          ];
-          nix.settings = {
-            experimental-features = [ "nix-command" "flakes" ];
-            extra-substituters = [ "https://signal.cachix.org" ];
-            extra-trusted-public-keys = [ "signal.cachix.org-1:paB0aO+HyCvbEyfCHIgwy7qWuQ6ZEiEhtzfYqQCTCJw=" ];
+        vm.configuration = { pkgs, ... }:
+          let
+            signalGitCredential = pkgs.writeScriptBin "signal-git-credential" (
+              "#!${pkgs.python3}/bin/python3\n" + builtins.readFile ./scripts/signal-git-credential.py
+            );
+          in {
+            environment.systemPackages = with pkgs; [
+              jq
+              openssl
+              signalGitCredential
+            ];
+            programs.git = {
+              enable = true;
+              config = {
+                credential.interactive = "never";
+                credential."https://github.com".useHttpPath = true;
+                credential."https://github.com/fkz/Signal.git".helper = [ "" "${signalGitCredential}/bin/signal-git-credential" ];
+                credential."https://github.com/fkz/Signal".helper = [ "" "${signalGitCredential}/bin/signal-git-credential" ];
+              };
+            };
+            systemd.tmpfiles.rules = [
+              "d /run/signal-github-auth 0700 runner users -"
+            ];
+            nix.settings = {
+              experimental-features = [ "nix-command" "flakes" ];
+              extra-substituters = [ "https://signal.cachix.org" ];
+              extra-trusted-public-keys = [ "signal.cachix.org-1:paB0aO+HyCvbEyfCHIgwy7qWuQ6ZEiEhtzfYqQCTCJw=" ];
+            };
           };
-        };
       };
       aiControllerModule = { lib, pkgs, ... }: {
         services.ai-controller = {
-          projects.signal = lib.mkDefault aiControllerProject;
+          projects.signal = lib.mkMerge [
+            (lib.mkDefault aiControllerProject)
+            { scripts.signal-github-token.autoApprove = lib.mkDefault false; }
+          ];
           scripts.check-signal-update = {
             description = "Prüft auf eine neue stabile Signal-Android-Version und startet bei Bedarf einen Update-Chat";
             target = "controller";
             timeout = 120;
             content = "#!${pkgs.python3}/bin/python3\n" + builtins.readFile ./scripts/check-signal-update.py;
+          };
+          scripts.signal-github-token = {
+            description = "Erzeugt ein kurzlebiges GitHub-App-Token (1h, nur fkz/Signal) für git push auf dem Worker";
+            target = "worker";
+            secrets = [ "signal-app-id" "signal-app-key" ];
+            timeout = 60;
+            content = builtins.readFile ./scripts/signal-github-token.py;
           };
           cronJobs.signal-update = {
             description = "Täglich prüfen, ob eine neue stabile Signal-Version bereitsteht";
