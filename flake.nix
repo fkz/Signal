@@ -101,6 +101,29 @@
         '';
       };
     in {
+       lib.aiControllerProject = {
+         name = "Signal";
+         newChat = "worktree";
+         serverType = "cx43";
+         fallbackServerTypes = [ "cx23" ];
+         repositories = {
+           signal = {
+             url = "https://github.com/fkz/Signal.git";
+             branch = "main";
+           };
+         };
+         vm.configuration = { pkgs, ... }: {
+           environment.systemPackages = with pkgs; [
+             jq
+             openssl
+           ];
+           nix.settings = {
+             experimental-features = [ "nix-command" "flakes" ];
+             extra-substituters = [ "https://signal.cachix.org" ];
+             extra-trusted-public-keys = [ "signal.cachix.org-1:paB0aO+HyCvbEyfCHIgwy7qWuQ6ZEiEhtzfYqQCTCJw=" ];
+           };
+         };
+       };
       packages.${system} = {
         inherit deps source;
         dev = build {
