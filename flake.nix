@@ -100,30 +100,53 @@
           done
         '';
       };
+      aiControllerProject = {
+        name = "Signal";
+        newChat = "worktree";
+        serverType = "cx43";
+        fallbackServerTypes = [ "cx23" ];
+        repositories = {
+          signal = {
+            url = "https://github.com/fkz/Signal.git";
+            branch = "main";
+          };
+        };
+        vm.configuration = { pkgs, ... }: {
+          environment.systemPackages = with pkgs; [
+            jq
+            openssl
+          ];
+          nix.settings = {
+            experimental-features = [ "nix-command" "flakes" ];
+            extra-substituters = [ "https://signal.cachix.org" ];
+            extra-trusted-public-keys = [ "signal.cachix.org-1:paB0aO+HyCvbEyfCHIgwy7qWuQ6ZEiEhtzfYqQCTCJw=" ];
+          };
+        };
+      };
+      aiControllerModule = { lib, pkgs, ... }: {
+        services.ai-controller = {
+          projects.signal = lib.mkDefault aiControllerProject;
+          scripts.check-signal-update = {
+            description = "Prüft auf eine neue stabile Signal-Android-Version und startet bei Bedarf einen Update-Chat";
+            target = "controller";
+            timeout = 120;
+            content = "#!${pkgs.python3}/bin/python3\n" + builtins.readFile ./scripts/check-signal-update.py;
+          };
+          cronJobs.signal-update = {
+            description = "Täglich prüfen, ob eine neue stabile Signal-Version bereitsteht";
+            schedule = lib.mkDefault "0 8 * * *";
+            timezone = lib.mkDefault "Europe/Berlin";
+            script = "check-signal-update";
+            project = lib.mkDefault "signal";
+          };
+        };
+      };
     in {
-       lib.aiControllerProject = {
-         name = "Signal";
-         newChat = "worktree";
-         serverType = "cx43";
-         fallbackServerTypes = [ "cx23" ];
-         repositories = {
-           signal = {
-             url = "https://github.com/fkz/Signal.git";
-             branch = "main";
-           };
-         };
-         vm.configuration = { pkgs, ... }: {
-           environment.systemPackages = with pkgs; [
-             jq
-             openssl
-           ];
-           nix.settings = {
-             experimental-features = [ "nix-command" "flakes" ];
-             extra-substituters = [ "https://signal.cachix.org" ];
-             extra-trusted-public-keys = [ "signal.cachix.org-1:paB0aO+HyCvbEyfCHIgwy7qWuQ6ZEiEhtzfYqQCTCJw=" ];
-           };
-         };
-       };
+      lib.aiControllerProject = aiControllerProject;
+      nixosModules = {
+        aiController = aiControllerModule;
+        default = aiControllerModule;
+      };
       packages.${system} = {
         inherit deps source;
         dev = build {
