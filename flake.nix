@@ -151,6 +151,9 @@
             description = "Prüft auf eine neue stabile Signal-Android-Version und startet bei Bedarf einen Update-Chat";
             target = "controller";
             timeout = 120;
+            memoryMax = "256M";
+            cpuQuota = "100%";
+            tasksMax = 32;
             content = "#!${pkgs.python3}/bin/python3\n" + builtins.readFile ./scripts/check-signal-update.py;
           };
           scripts.signal-github-token = {
@@ -158,6 +161,9 @@
             target = "worker";
             secrets = [ "signal-app-id" "signal-app-key" ];
             timeout = 60;
+            memoryMax = "256M";
+            cpuQuota = "100%";
+            tasksMax = 32;
             content = builtins.readFile ./scripts/signal-github-token.py;
           };
           cronJobs.signal-update = {
