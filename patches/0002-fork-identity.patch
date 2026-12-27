@@ -10,15 +10,16 @@ index 58b2549..aac94f7 100644
        dimension = "distribution"
        buildConfigField("boolean", "MANAGES_APP_UPDATES", "false")
        buildConfigField("String", "APK_UPDATE_MANIFEST_URL", "null")
-@@ -562,6 +563,15 @@ androidComponents {
+@@ -562,6 +563,16 @@ androidComponents {
      }
    }
    onVariants(selector().all()) { variant: com.android.build.api.variant.ApplicationVariant ->
 +    if (variant.name == "githubProdRelease") {
 +      val revision = providers.gradleProperty("forkRevision").get().toInt()
 +      require(revision in 1..99)
++      val abiOffset = if (providers.gradleProperty("android.injected.build.abi").orNull == "x86_64") 1 else 0
 +      variant.outputs.forEach { output ->
-+        output.versionCode.set(canonicalVersionCode * 100 + revision)
++        output.versionCode.set((canonicalVersionCode * 100 + revision) * 2 + abiOffset)
 +        output.versionName.set("$canonicalVersionName-fkz.$revision")
 +      }
 +    }

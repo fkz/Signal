@@ -6,7 +6,7 @@ IssueTracker: https://github.com/fkz/Signal/issues
 Name: Bird
 Summary: Read voice messages in your chats and follow along as they play
 Description: |
-  Bird is an unofficial fork of Signal for ARM64 Android devices. It is
+  Bird is an unofficial fork of Signal for ARM64 and x86_64 Android devices. It is
   independent of Signal. Use it at your own risk.
 
   To transcribe voice messages offline, install Scrib (https://github.com/23rd/Scrib).

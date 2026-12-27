@@ -1,5 +1,5 @@
 {
-  description = "Bird for Android (ARM64)";
+  description = "Bird for Android (ARM64 and x86_64)";
   nixConfig = {
     extra-substituters = [ "https://signal.cachix.org" ];
     extra-trusted-public-keys = [ "signal.cachix.org-1:paB0aO+HyCvbEyfCHIgwy7qWuQ6ZEiEhtzfYqQCTCJw=" ];
@@ -181,7 +181,22 @@
         aiController = aiControllerModule;
         default = aiControllerModule;
       };
-      packages.${system} = {
+      packages.${system} = let
+        release = abi: build {
+          name = "bird-${abi}-${tag}-${builtins.elemAt pin 2}";
+          command = "BIRD_ABI=${abi} bash scripts/build.sh";
+          setup = ''
+            export MAVEN_REPO="$TMPDIR/maven"
+            cp -rs ${deps} "$MAVEN_REPO"
+            chmod -R u+w "$MAVEN_REPO"
+            python3 ${./scripts/maven-aliases.py} "$MAVEN_REPO"
+            cp ${./offline.gradle} "$GRADLE_USER_HOME/init.gradle"
+          '';
+          install = "mv out $out";
+        };
+      in {
+        default = release "arm64-v8a";
+        x86_64 = release "x86_64";
         inherit deps source;
         dev = build {
           name = "signal-dev-${tag}";
@@ -197,17 +212,6 @@
             cp ${./offline.gradle} "$out/offline.gradle"
           '';
           install = "";
-        };
-        default = build {
-          name = "bird-${tag}-${builtins.elemAt pin 2}";
-          setup = ''
-            export MAVEN_REPO="$TMPDIR/maven"
-            cp -rs ${deps} "$MAVEN_REPO"
-            chmod -R u+w "$MAVEN_REPO"
-            python3 ${./scripts/maven-aliases.py} "$MAVEN_REPO"
-            cp ${./offline.gradle} "$GRADLE_USER_HOME/init.gradle"
-          '';
-          install = "mv out $out";
         };
       };
     };

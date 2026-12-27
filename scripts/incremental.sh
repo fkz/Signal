@@ -33,5 +33,6 @@ bash scripts/build.sh --preview
 base=$(sed -n 's/^val canonicalVersionCode = \([0-9]\+\)$/\1/p' work/app/build.gradle.kts)
 revision=$(sed -n '3p' upstream.lock)
 [[ $base =~ ^[0-9]+$ && $revision =~ ^[1-9][0-9]?$ ]]
-expected=$((base * 100 + revision - 1))
+expected=$(((base * 100 + revision) * 2 - 1))
+if [[ ${BIRD_ABI:-} == x86_64 ]]; then expected=$((expected + 1)); fi
 grep -F "package: name='io.github.fkz.signal' versionCode='$expected'" out/badging.txt

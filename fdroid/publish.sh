@@ -7,7 +7,7 @@ src=$(dirname "$(realpath "$0")")
 site="$RUNNER_TEMP/site"
 mkdir -p "$site/fdroid/repo" "$site/fdroid/metadata"
 cp "$src/io.github.fkz.signal.yml" "$site/fdroid/metadata/"
-cp Bird-arm64.apk "$RUNNER_TEMP/new.apk"
+cp Bird-arm64.apk Bird-x86_64.apk "$RUNNER_TEMP/"
 cd "$site/fdroid"
 verify() {
   "$tools/apksigner" verify --print-certs "$1" > "$RUNNER_TEMP/cert"
@@ -18,11 +18,18 @@ verify() {
   version=$(sed -n "1s/.*versionName='\\([^']*\\)'.*/\\1/p" "$RUNNER_TEMP/info")
   [[ "$code" =~ ^[1-9][0-9]{0,9}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-fkz\.[0-9]+$ ]]
 }
-verify "$RUNNER_TEMP/new.apk"
-latest=$code
+verify "$RUNNER_TEMP/Bird-arm64.apk"
+grep -Fxq "native-code: 'arm64-v8a'" "$RUNNER_TEMP/info"
+arm=$code
 name=$version
-cp "$RUNNER_TEMP/new.apk" "repo/io.github.fkz.signal_$latest.apk"
-printf '%s\n' "$latest" > ../versions.txt
+verify "$RUNNER_TEMP/Bird-x86_64.apk"
+grep -Fxq "native-code: 'x86_64'" "$RUNNER_TEMP/info"
+latest=$code
+[[ "$version" == "$name" ]]
+(( arm % 2 == 0 && latest == arm + 1 ))
+cp "$RUNNER_TEMP/Bird-arm64.apk" "repo/io.github.fkz.signal_$arm.apk"
+cp "$RUNNER_TEMP/Bird-x86_64.apk" "repo/io.github.fkz.signal_$latest.apk"
+printf '%s\n' "$latest" "$arm" > ../versions.txt
 status=$(curl -sSL --retry 3 -o "$RUNNER_TEMP/previous" -w '%{http_code}' "$base/versions.txt")
 if [[ "$status" == 200 ]]; then
   curl -fsSL --retry 3 "$url/index-v2.json" -o "$RUNNER_TEMP/previous.json"
@@ -33,13 +40,13 @@ if [[ "$status" == 200 ]]; then
     curl -fsSL --retry 3 "$url/$file" -o "$RUNNER_TEMP/old.apk"
     verify "$RUNNER_TEMP/old.apk"
     [[ "$code" == "$old" ]]
-    if [[ "$old" == "$latest" ]]; then
+    if [[ -f "repo/$file" ]]; then
       cmp "$RUNNER_TEMP/old.apk" "repo/$file"
       continue
     fi
     cp "$RUNNER_TEMP/old.apk" "repo/$file"
     echo "$old" >> ../versions.txt
-    if [[ $(wc -l < ../versions.txt) -ge 3 ]]; then break; fi
+    if [[ $(wc -l < ../versions.txt) -ge 4 ]]; then break; fi
   done < "$RUNNER_TEMP/previous"
 elif [[ "$status" != 404 ]]; then
   exit 1
@@ -60,7 +67,7 @@ actual=$(keytool -exportcert -alias repo -keystore "$ks" -storepass:env FDROID_P
 cat > config.yml <<CONFIG
 repo_url: $url
 repo_name: Bird
-repo_description: Unofficial ARM64 builds of Bird
+repo_description: Unofficial ARM64 and x86_64 builds of Bird
 repo_keyalias: repo
 keystore: $ks
 keystorepass: '$FDROID_PASSWORD'
@@ -78,7 +85,12 @@ else
 fi
 jarsigner -verify repo/entry.jar
 jarsigner -verify repo/index-v1.jar
-jq -e --arg v "$latest" --arg name "$name" '.packages["io.github.fkz.signal"].versions | any(.manifest.versionCode == ($v|tonumber) and .manifest.versionName == $name)' repo/index-v2.json
+jq -e --argjson arm "$arm" --argjson x86 "$latest" --arg name "$name" '
+  .packages["io.github.fkz.signal"].versions
+  | map(.manifest | select(.versionName == $name))
+  | any(.versionCode == $arm and .nativecode == ["arm64-v8a"])
+    and any(.versionCode == $x86 and .nativecode == ["x86_64"])
+' repo/index-v2.json
 mkdir -p "$RUNNER_TEMP/public/fdroid"
 cp -r repo "$RUNNER_TEMP/public/fdroid/"
 cp -r "$src/preview" "$RUNNER_TEMP/public/"

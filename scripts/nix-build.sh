@@ -10,7 +10,7 @@ cp scripts/{prepare.sh,build.sh,maven-aliases.py} "$src/scripts/"
 cp -r patches/. "$src/patches/"
 cp tests/test_*.py "$src/tests/"
 target=default
-if [[ ${1:-} == --deps || ${1:-} == --source || ${1:-} == --dev ]]; then
+if [[ ${1:-} == --deps || ${1:-} == --source || ${1:-} == --dev || ${1:-} == --x86_64 ]]; then
   target=${1#--}
   shift
 fi

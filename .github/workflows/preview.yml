@@ -1,8 +1,17 @@
-name: Bird ARM64 Preview
+name: Bird Preview
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      waydroid:
+        description: Build for x86_64 (Waydroid)
+        type: boolean
+        default: false
+
+env:
+  BIRD_ABI: ${{ inputs.waydroid && 'x86_64' || 'arm64-v8a' }}
+  ARCH: ${{ inputs.waydroid && 'x86_64' || 'arm64' }}
 
 permissions:
   contents: read
@@ -44,13 +53,13 @@ jobs:
           key: preview-gradle-v1-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             preview-gradle-v1-${{ runner.os }}-
-      - name: Build and verify the unminified ARM64 preview
+      - name: Build and verify the unminified preview
         run: scripts/incremental.sh --preview
       - id: digest
         run: echo "sha=$(sha256sum out/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: preview-unsigned-arm64
+          name: preview-unsigned-${{ env.ARCH }}
           path: out/unsigned.apk
           if-no-files-found: error
           compression-level: 0
@@ -69,7 +78,7 @@ jobs:
       # This job never checks out source, runs Gradle or publishes to F-Droid.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: preview-unsigned-arm64
+          name: preview-unsigned-${{ env.ARCH }}
           path: incoming
       - name: Check APK and install signing tools
         env:
@@ -84,7 +93,7 @@ jobs:
           grep -F "package: name='io.github.fkz.signal'" badging.txt
           "$tools/aapt2" dump xmltree incoming/unsigned.apk --file AndroidManifest.xml > manifest.txt
           if grep -E ':(testOnly|debuggable|isSplitRequired)\(.*\)=true' manifest.txt; then exit 1; fi
-          grep -Fx "native-code: 'arm64-v8a'" badging.txt
+          grep -Fx "native-code: '$BIRD_ABI'" badging.txt
           "$tools/zipalign" -c -P 16 4 incoming/unsigned.apk
       - name: Sign and verify
         env:
@@ -102,16 +111,16 @@ jobs:
           unset KEYSTORE_B64
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$signer" sign --ks "$ks" --ks-key-alias fkz --ks-pass env:STORE_PASS \
-            --key-pass env:STORE_PASS --out Bird-Preview-arm64.apk incoming/unsigned.apk
+            --key-pass env:STORE_PASS --out Bird-Preview-${ARCH}.apk incoming/unsigned.apk
           unset STORE_PASS
-          "$signer" verify --verbose --print-certs Bird-Preview-arm64.apk > certificate.txt
+          "$signer" verify --verbose --print-certs Bird-Preview-${ARCH}.apk > certificate.txt
           grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED" certificate.txt
-          sha256sum Bird-Preview-arm64.apk > SHA256SUMS
+          sha256sum Bird-Preview-${ARCH}.apk > SHA256SUMS
       - name: Upload signed APK without a ZIP wrapper
         id: apk
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: Bird-Preview-arm64.apk
+          path: Bird-Preview-${{ env.ARCH }}.apk
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -120,7 +129,7 @@ jobs:
           APK_URL: ${{ steps.apk.outputs.artifact-url }}
         run: |
           {
-            echo "## [Download signed ARM64 preview APK]($APK_URL)"
+            echo "## [Download signed ${{ env.ARCH }} preview APK]($APK_URL)"
             echo
             echo "Available for 7 days. Sign in to GitHub to download."
             echo

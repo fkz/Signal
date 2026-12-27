@@ -1,9 +1,9 @@
-name: Publish existing signed APK
+name: Publish existing signed APKs
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Build run ID containing Bird-arm64
+        description: Build run ID containing Bird-release
         required: true
         type: string
 permissions:
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: Bird-arm64
+          name: Bird-release
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
       - run: |
@@ -45,7 +45,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: Bird-arm64
+          name: Bird-release
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
       - run: |
